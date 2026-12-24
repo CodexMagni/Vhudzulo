@@ -39,24 +39,30 @@ model User {
   accounts          Account[]
   twoFactors        TwoFactor[]
   consents          Consent[]
-  staffRoles        StaffRole[]          @relation("staffRoleHolder")
-  staffRolesGranted StaffRole[]          @relation("staffRoleGranter")
+  staffRoles        StaffRole[]        @relation("staffRoleHolder")
+  staffRolesGranted StaffRole[]        @relation("staffRoleGranter")
   providerProfiles  ProviderProfile[]
-  memberships       AgencyMembership[]   @relation("member")
-  membersInvited    AgencyMembership[]   @relation("inviter")
+  memberships       AgencyMembership[] @relation("member")
+  membersInvited    AgencyMembership[] @relation("inviter")
   invitationsSent   AgencyInvitation[]
-  propertiesCreated Property[]           @relation("creator")
-  propertiesAgent   Property[]           @relation("assignedAgent")
+  propertiesCreated Property[]         @relation("creator")
+  propertiesAgent   Property[]         @relation("assignedAgent")
   listingDecisions  ListingDecision[]
   favourites        Favourite[]
-  enquiriesSent     Enquiry[]            @relation("enquirySeeker")
-  enquiriesReceived Enquiry[]            @relation("enquiryProvider")
+  enquiriesSent     Enquiry[]          @relation("enquirySeeker")
+  enquiriesReceived Enquiry[]          @relation("enquiryProvider")
   enquiryReplies    EnquiryReply[]
-  viewingsRequested Viewing[]            @relation("viewingSeeker")
-  viewingsReceived  Viewing[]            @relation("viewingProvider")
+  viewingsRequested Viewing[]          @relation("viewingSeeker")
+  viewingsReceived  Viewing[]          @relation("viewingProvider")
   viewingEvents     ViewingEvent[]
   notifications     Notification[]
   auditLogs         AuditLog[]
+  reviews           Review[]
+  discussions       Discussion[]
+  comments          Comment[]
+  helpfulVotes      HelpfulVote[]
+  contentReports    ContentReport[]
+  moderationActions ModerationAction[]
 }
 
 model Session {
@@ -284,6 +290,7 @@ model Suburb {
   city         City          @relation(fields: [cityId], references: [id])
   properties   Property[]
   developments Development[]
+  discussions  Discussion[]
 
   @@unique([cityId, name])
 }
@@ -369,6 +376,8 @@ model Property {
   showAddress       Boolean          @default(false)
   videoUrl          String?
   status            ListingStatus    @default(DRAFT)
+  /// True while the agency or private provider is suspended. The listing keeps its status and comes back with its owner.
+  ownerSuspended    Boolean          @default(false)
   publishedAt       DateTime?        @db.Timestamptz
   expiresAt         DateTime?        @db.Timestamptz
   agencyId          String?          @db.Uuid
@@ -392,7 +401,9 @@ model Property {
   favourites Favourite[]
   enquiries  Enquiry[]
   viewings   Viewing[]
+  reviews    Review[]
 
+  @@index([status, expiresAt])
   @@index([status, category, price])
   @@index([status, suburbId])
   @@index([status, publishedAt])
@@ -516,6 +527,8 @@ model Viewing {
   preferredTime         DateTime       @db.Timestamptz
   confirmedTime         DateTime?      @db.Timestamptz
   status                ViewingStatus  @default(REQUESTED)
+  /// The seeker also says the viewing happened. Both sides are needed for the "Verified viewing" label.
+  seekerConfirmedAt     DateTime?      @db.Timestamptz
   requestKey            String         @unique @db.Uuid
   createdAt             DateTime       @default(now()) @db.Timestamptz
   property              Property       @relation(fields: [propertyId], references: [id])
@@ -565,4 +578,167 @@ model AuditLog {
 
   @@index([recordType, recordId])
   @@index([createdAt])
+}
+
+// ---------- Community (P1) ----------
+
+enum ContentStatus {
+  VISIBLE
+  HIDDEN
+  REMOVED
+}
+
+enum TrustLabel {
+  VERIFIED_VIEWING
+  UNVERIFIED
+}
+
+model Review {
+  id         String          @id @default(uuid()) @db.Uuid
+  propertyId String          @db.Uuid
+  authorId   String          @db.Uuid
+  rating     Int
+  text       String
+  trustLabel TrustLabel      @default(UNVERIFIED)
+  status     ContentStatus   @default(VISIBLE)
+  requestKey String          @unique @db.Uuid
+  createdAt  DateTime        @default(now()) @db.Timestamptz
+  property   Property        @relation(fields: [propertyId], references: [id])
+  author     User            @relation(fields: [authorId], references: [id])
+  comments   Comment[]
+  votes      HelpfulVote[]
+  reports    ContentReport[]
+
+  @@unique([propertyId, authorId])
+  @@index([authorId, createdAt])
+}
+
+model Discussion {
+  id         String          @id @default(uuid()) @db.Uuid
+  suburbId   String          @db.Uuid
+  authorId   String          @db.Uuid
+  title      String
+  text       String
+  locked     Boolean         @default(false)
+  status     ContentStatus   @default(VISIBLE)
+  requestKey String          @unique @db.Uuid
+  createdAt  DateTime        @default(now()) @db.Timestamptz
+  suburb     Suburb          @relation(fields: [suburbId], references: [id])
+  author     User            @relation(fields: [authorId], references: [id])
+  comments   Comment[]
+  votes      HelpfulVote[]
+  reports    ContentReport[]
+
+  @@index([suburbId, status, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model Comment {
+  id               String          @id @default(uuid()) @db.Uuid
+  reviewId         String?         @db.Uuid
+  discussionId     String?         @db.Uuid
+  parentId         String?         @db.Uuid
+  authorId         String          @db.Uuid
+  text             String
+  /// Written by someone who managed the reviewed listing at that moment.
+  providerResponse Boolean         @default(false)
+  status           ContentStatus   @default(VISIBLE)
+  requestKey       String          @unique @db.Uuid
+  createdAt        DateTime        @default(now()) @db.Timestamptz
+  review           Review?         @relation(fields: [reviewId], references: [id])
+  discussion       Discussion?     @relation(fields: [discussionId], references: [id])
+  parent           Comment?        @relation("replies", fields: [parentId], references: [id])
+  replies          Comment[]       @relation("replies")
+  author           User            @relation(fields: [authorId], references: [id])
+  votes            HelpfulVote[]
+  reports          ContentReport[]
+
+  @@index([reviewId, createdAt])
+  @@index([discussionId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model HelpfulVote {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @db.Uuid
+  reviewId     String?     @db.Uuid
+  discussionId String?     @db.Uuid
+  commentId    String?     @db.Uuid
+  votedAt      DateTime    @default(now()) @db.Timestamptz
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  review       Review?     @relation(fields: [reviewId], references: [id])
+  discussion   Discussion? @relation(fields: [discussionId], references: [id])
+  comment      Comment?    @relation(fields: [commentId], references: [id])
+
+  @@unique([userId, reviewId])
+  @@unique([userId, discussionId])
+  @@unique([userId, commentId])
+  @@index([reviewId])
+  @@index([discussionId])
+  @@index([commentId])
+}
+
+enum ReportReason {
+  SPAM
+  ABUSE
+  PRIVATE_INFORMATION
+  FALSE_INFORMATION
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  ESCALATED
+  ACTIONED
+  DISMISSED
+}
+
+/// A report about someone's words, or (with appealOfId) the author's appeal against a decision.
+model ContentReport {
+  id           String             @id @default(uuid()) @db.Uuid
+  reporterId   String             @db.Uuid
+  reviewId     String?            @db.Uuid
+  discussionId String?            @db.Uuid
+  commentId    String?            @db.Uuid
+  reason       ReportReason
+  details      String             @default("")
+  status       ReportStatus       @default(OPEN)
+  appealOfId   String?            @unique @db.Uuid
+  createdAt    DateTime           @default(now()) @db.Timestamptz
+  reporter     User               @relation(fields: [reporterId], references: [id])
+  review       Review?            @relation(fields: [reviewId], references: [id])
+  discussion   Discussion?        @relation(fields: [discussionId], references: [id])
+  comment      Comment?           @relation(fields: [commentId], references: [id])
+  appealOf     ModerationAction?  @relation("appeal", fields: [appealOfId], references: [id])
+  actions      ModerationAction[] @relation("reportActions")
+
+  @@index([status, createdAt])
+  @@index([reviewId])
+  @@index([discussionId])
+  @@index([commentId])
+  @@index([reporterId, createdAt])
+}
+
+enum ModerationActionType {
+  NO_ACTION
+  WARN
+  HIDE
+  REMOVE
+  LOCK
+  ESCALATE
+  RESTORE
+}
+
+model ModerationAction {
+  id          String               @id @default(uuid()) @db.Uuid
+  reportId    String               @db.Uuid
+  moderatorId String               @db.Uuid
+  action      ModerationActionType
+  reason      String
+  createdAt   DateTime             @default(now()) @db.Timestamptz
+  report      ContentReport        @relation("reportActions", fields: [reportId], references: [id])
+  moderator   User                 @relation(fields: [moderatorId], references: [id])
+  appeal      ContentReport?       @relation("appeal")
+
+  @@index([reportId])
 }

@@ -2,14 +2,14 @@
 import { db } from "@/server/db";
 import { notFound, signedOut } from "@/server/errors";
 import type { MaybeActor } from "@/server/policies";
-import { cardFields, parseReference, toCard } from "./properties";
+import { cardFields, parseReference, PUBLIC, toCard } from "./properties";
 
 const PAGE = 24;
 
 export async function saveFavourite(actor: MaybeActor, ref: string) {
   if (!actor) throw signedOut();
   const number = parseReference(ref);
-  const listing = number === null ? null : await db.property.findFirst({ where: { number, status: "PUBLISHED" }, select: { id: true } });
+  const listing = number === null ? null : await db.property.findFirst({ where: { number, ...PUBLIC }, select: { id: true } });
   if (!listing) throw notFound();
   await db.favourite.createMany({ data: [{ userId: actor.userId, propertyId: listing.id }], skipDuplicates: true });
   return { saved: true };
@@ -43,7 +43,7 @@ export async function listFavourites(actor: MaybeActor, page = 1) {
     // A home that left the site shows only what the person already saw when saving it.
     rows: rows.map(({ property }) => {
       const card = toCard(property);
-      return card.status === "PUBLISHED" ? { available: true as const, card } : { available: false as const, reference: card.reference, suburb: card.suburb, city: card.city };
+      return property.status === "PUBLISHED" && !property.ownerSuspended ? { available: true as const, card } : { available: false as const, reference: card.reference, suburb: card.suburb, city: card.city };
     }),
   };
 }

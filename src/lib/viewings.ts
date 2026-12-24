@@ -2,15 +2,15 @@
 import type { ViewingStatus } from "@/generated/prisma/enums";
 
 export type Side = "seeker" | "provider";
-export type ViewingAction = "confirm" | "reschedule" | "decline" | "cancel" | "complete" | "no_show";
+export type ViewingAction = "confirm" | "reschedule" | "decline" | "cancel" | "complete" | "no_show" | "attended";
 
 export const RESULT: Record<ViewingAction, ViewingStatus> = {
-  confirm: "CONFIRMED", reschedule: "RESCHEDULED", decline: "DECLINED", cancel: "CANCELLED", complete: "COMPLETED", no_show: "NO_SHOW",
+  confirm: "CONFIRMED", reschedule: "RESCHEDULED", decline: "DECLINED", cancel: "CANCELLED", complete: "COMPLETED", no_show: "NO_SHOW", attended: "COMPLETED",
 };
 export const OPEN_VIEWINGS: ViewingStatus[] = ["REQUESTED", "RESCHEDULED", "CONFIRMED"];
 
 /** After "Rescheduled" the provider has suggested a new time, so it is the seeker's turn to accept it. */
-export function viewingActions(status: ViewingStatus, side: Side, timePassed: boolean): ViewingAction[] {
+export function viewingActions(status: ViewingStatus, side: Side, timePassed: boolean, seekerConfirmed = true): ViewingAction[] {
   if (status === "REQUESTED") {
     if (side === "seeker") return ["cancel"];
     return timePassed ? ["reschedule", "decline"] : ["confirm", "reschedule", "decline"];
@@ -23,5 +23,6 @@ export function viewingActions(status: ViewingStatus, side: Side, timePassed: bo
     if (side === "seeker") return timePassed ? [] : ["cancel"];
     return timePassed ? ["complete", "no_show"] : ["reschedule", "cancel"];
   }
-  return [];
+  // The provider says it took place; the seeker can agree, which allows the "Verified viewing" label.
+  return status === "COMPLETED" && side === "seeker" && !seekerConfirmed ? ["attended"] : [];
 }

@@ -56,7 +56,8 @@ const NEWS: Record<ViewingAction, (title: string, time: string) => string> = {
   reschedule: (title, time) => `A new time has been suggested for the viewing of “${title}”: ${time}. Accept it or cancel the viewing.`,
   decline: (title) => `The viewing request for “${title}” was declined.`,
   cancel: (title, time) => `The viewing of “${title}” on ${time} was cancelled.`,
-  complete: (title) => `The viewing of “${title}” was marked as completed.`,
+  complete: (title) => `The viewing of “${title}” was marked as completed. If you were there, please confirm it.`,
+  attended: (title) => `The seeker confirmed that the viewing of “${title}” took place.`,
   no_show: (title) => `The viewing of “${title}” was marked as a no-show. If this is wrong, reply to the provider through your enquiry.`,
 };
 
@@ -69,10 +70,12 @@ export async function changeViewing(actor: MaybeActor, id: string, change: z.inf
     const side = viewing && sideOf(actor, { ...viewing, listing: viewing.property });
     if (!viewing || !side) throw notFound();
     const agreed = viewing.confirmedTime ?? viewing.preferredTime;
-    if (!viewingActions(viewing.status, side, agreed <= new Date()).includes(action)) throw conflict("The viewing has changed, so this is no longer possible. Reload the page.");
+    if (!viewingActions(viewing.status, side, agreed <= new Date(), viewing.seekerConfirmedAt !== null).includes(action)) throw conflict("The viewing has changed, so this is no longer possible. Reload the page.");
     const status = RESULT[action];
     const time = change.action === "reschedule" ? change.time : agreed;
-    await tx.viewing.update({ where: { id }, data: { status, ...((action === "confirm" || action === "reschedule") && { confirmedTime: time }) } });
+    await tx.viewing.update({ where: { id }, data: { status, ...((action === "confirm" || action === "reschedule") && { confirmedTime: time }), ...(action === "attended" && { seekerConfirmedAt: new Date() }) } });
+    // Both sides now agree, so a review written earlier gets the label too.
+    if (action === "attended") await tx.review.updateMany({ where: { propertyId: viewing.propertyId, authorId: actor.userId }, data: { trustLabel: "VERIFIED_VIEWING" } });
     await tx.viewingEvent.create({ data: { viewingId: id, actorId: actor.userId, oldStatus: viewing.status, newStatus: status, note: note || null } });
     return { viewing, side, status, time };
   });
@@ -103,7 +106,7 @@ export async function listViewings(actor: MaybeActor, side: Side, page = 1) {
       const last = v.events[0];
       return {
         id: v.id, status: v.status, time, note: last?.note ? { text: last.note, isSelf: last.actorId === actor.userId } : null,
-        actions: viewingActions(v.status, side, time <= new Date()),
+        actions: viewingActions(v.status, side, time <= new Date(), v.seekerConfirmedAt !== null),
         ...summary(v.property, side, { seeker: v.seeker.name, provider: v.responsibleProvider.name }),
       };
     }),

@@ -8,7 +8,7 @@ import { SubmitButton } from "./ui/submit-button";
 import { formText, useSubmit } from "./use-submit";
 
 const LABEL: Record<ViewingAction, string> = {
-  confirm: "Confirm this time", reschedule: "Suggest another time", decline: "Decline", cancel: "Cancel viewing", complete: "It took place", no_show: "They did not come",
+  confirm: "Confirm this time", reschedule: "Suggest another time", decline: "Decline", cancel: "Cancel viewing", complete: "It took place", no_show: "They did not come", attended: "Yes, I was there",
 };
 
 export function ViewingActions({ id, title, status, actions }: { id: string; title: string; status: string; actions: ViewingAction[] }) {
@@ -39,7 +39,7 @@ export function ViewingActions({ id, title, status, actions }: { id: string; tit
       ) : (
         <div className="flex flex-wrap gap-3">
           {actions.map((a) => (
-            <Button key={a} variant={a === "confirm" || a === "complete" ? "primary" : "quiet"} disabled={busy}
+            <Button key={a} variant={a === "confirm" || a === "complete" || a === "attended" ? "primary" : "quiet"} disabled={busy}
               onClick={() => (a === "reschedule" || a === "decline" || a === "cancel" ? setForm(a) : change({ action: a, note: "" }))}>
               {a === "confirm" && status === "RESCHEDULED" ? "Accept new time" : LABEL[a]}<span className="sr-only"> for {title}</span>
             </Button>

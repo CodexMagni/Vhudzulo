@@ -19,7 +19,7 @@ export function BottomNav() {
     <nav aria-label="Main" className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-[2rem] bg-white/95 p-2 shadow-[0_8px_40px_rgb(23_49_45/0.18)] backdrop-blur md:hidden">
       <ul className="flex justify-between">
         {items.map(({ href, label, icon: Icon }) => {
-          const active = path === href || (href === "/" && path === "/search") || (href !== "/" && href !== "/dashboard" && path.startsWith(`${href}/`)) || (href === "/dashboard" && /^\/(dashboard\/(profile|security)|staff|agency|provide)/.test(path));
+          const active = path === href || (href === "/" && /^\/(search|areas)/.test(path)) || (href !== "/" && href !== "/dashboard" && path.startsWith(`${href}/`)) || (href === "/dashboard" && /^\/(dashboard\/(profile|security)|staff|agency|provide)/.test(path));
           return (
             <li key={href}>
               <Link href={href} aria-label={label} aria-current={active ? "page" : undefined}

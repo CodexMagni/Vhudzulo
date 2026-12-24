@@ -54,7 +54,7 @@ export async function searchListings(f: SearchFilters) {
   const number = f.q ? parseReference(f.q) : null;
   const words = f.q && number === null ? await Promise.all(wordsOf(f.q).map(matchWord)) : [];
   const where = Prisma.join([
-    Prisma.sql`p."status" = 'PUBLISHED'`,
+    Prisma.sql`p."status" = 'PUBLISHED' AND NOT p."ownerSuspended"`,
     ...words,
     ...(number !== null ? [Prisma.sql`p."number" = ${number}`] : []),
     ...(f.category ? [Prisma.sql`p."category" = ${f.category}::"ListingCategory"`] : []),

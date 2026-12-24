@@ -11,6 +11,8 @@ export type { Actor, MaybeActor } from "./actor";
 
 export type ListingFacts = {
   status: ListingStatus;
+  /** The agency or private provider is suspended, so the listing is off the site. */
+  ownerSuspended: boolean;
   createdById: string;
   assignedAgentId: string | null;
   agencyId: string | null;
@@ -48,6 +50,9 @@ export function canEditProfile(actor: MaybeActor, userId: string) {
 }
 
 // ---------- Listings ----------
+
+/** The only meaning of "public" in Vhudzulo. Database queries use PUBLIC in services/properties.ts. */
+export const isPublic = (listing: ListingFacts) => listing.status === "PUBLISHED" && !listing.ownerSuspended;
 
 export function canCreateListing(
   actor: MaybeActor,
@@ -98,13 +103,13 @@ export function canDecideListing(actor: MaybeActor, listing: ListingFacts) {
 
 /** When this is false, answer "not found" so the listing's existence is not revealed. */
 export function canViewListing(actor: MaybeActor, listing: ListingFacts) {
-  return listing.status === "PUBLISHED" || canManageListing(actor, listing) || canReadReviewQueue(actor);
+  return isPublic(listing) || canManageListing(actor, listing) || canReadReviewQueue(actor);
 }
 
 // ---------- Favourites, enquiries and viewings ----------
 
 export function canContactProvider(actor: MaybeActor, listing: ListingFacts) {
-  return actor !== null && listing.status === "PUBLISHED" && !hasListingConflict(actor, listing);
+  return actor !== null && isPublic(listing) && !hasListingConflict(actor, listing);
 }
 
 /**
@@ -122,6 +127,21 @@ export function canActAsProvider(actor: MaybeActor, c: ConversationFacts) {
 /** Staff are deliberately absent: they have no general access to private messages. */
 export function canViewConversation(actor: MaybeActor, c: ConversationFacts) {
   return actor !== null && (c.seekerId === actor.userId || canActAsProvider(actor, c));
+}
+
+// ---------- Community ----------
+
+/** Nobody reviews a listing they are linked to. Reading is open to everyone. */
+export const canReviewListing = canContactProvider;
+
+/** Community moderators handle new reports. Escalated ones go to administrators. */
+export function reportQueues(actor: MaybeActor): ("OPEN" | "ESCALATED")[] {
+  return [...(canModerateCommunity(actor) ? ["OPEN" as const] : []), ...(hasStaffRole(actor, ...ALL_ADMINS) ? ["ESCALATED" as const] : [])];
+}
+
+/** Never your own post, and never an appeal against your own decision. */
+export function canActOnReport(actor: MaybeActor, r: { status: string; authorId: string; appealedModeratorId: string | null }) {
+  return actor !== null && actor.userId !== r.authorId && actor.userId !== r.appealedModeratorId && reportQueues(actor).some((q) => q === r.status);
 }
 
 // ---------- Agencies ----------
@@ -159,6 +179,16 @@ export function canViewUsers(actor: MaybeActor) {
 export function canManageUsers(actor: MaybeActor) {
   return hasStaffRole(actor, ...ALL_ADMINS);
 }
+
+/** Only a super administrator touches an administrator's account, and nobody changes their own. */
+export function canChangeUserStatus(actor: MaybeActor, target: { userId: string; staffRoles: StaffRoleName[] }) {
+  if (!actor || actor.userId === target.userId) return false;
+  if (target.staffRoles.some((r) => ALL_ADMINS.includes(r))) return hasStaffRole(actor, "SUPER_ADMIN");
+  return canManageUsers(actor);
+}
+
+export const canViewAgencies = canViewUsers;
+export const canManageAgencies = canManageUsers;
 
 export function canReadAudit(actor: MaybeActor) {
   return hasStaffRole(actor, ...ALL_ADMINS);

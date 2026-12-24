@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import { AppError, notFound } from "@/server/errors";
-import { canContactProvider, canManageListing, canReadReviewQueue, canViewListing, type MaybeActor } from "@/server/policies";
+import { canContactProvider, canManageListing, canReadReviewQueue, canViewListing, isPublic, type MaybeActor } from "@/server/policies";
 
 export const reference = (number: number) => `VHU-${number}`;
 
@@ -10,10 +10,13 @@ export function parseReference(value: string) {
   return match ? Number(match[1]) : null;
 }
 
+/** The database version of isPublic in the policies. */
+export const PUBLIC = { status: "PUBLISHED", ownerSuspended: false } as const;
+
 export const cardFields = {
   number: true, title: true, category: true, type: true, price: true, rentalPeriod: true, bedrooms: true,
-  bathrooms: true, floorArea: true, publishedAt: true, status: true,
-  suburb: { select: { name: true, city: { select: { name: true } } } },
+  bathrooms: true, floorArea: true, publishedAt: true, status: true, ownerSuspended: true,
+  suburb: { select: { name: true, slug: true, city: { select: { name: true } } } },
   media: { where: { isCover: true }, take: 1, select: { fileKey: true, altText: true } },
 } satisfies Prisma.PropertySelect;
 
@@ -34,14 +37,14 @@ export function toCard(row: CardRow) {
 export type ListingCard = ReturnType<typeof toCard>;
 
 /** The newest published listings, for the home page and agency profiles. Search is in search.ts. */
-export async function listPublished({ agencyId }: { agencyId?: string } = {}) {
-  const rows = await db.property.findMany({ where: { status: "PUBLISHED", agencyId }, orderBy: { publishedAt: "desc" }, take: 12, select: cardFields });
+export async function listPublished({ agencyId, suburbId }: { agencyId?: string; suburbId?: string } = {}) {
+  const rows = await db.property.findMany({ where: { ...PUBLIC, agencyId, suburbId }, orderBy: { publishedAt: "desc" }, take: 12, select: cardFields });
   return rows.map(toCard);
 }
 
 /** Cards for these published listings, in the same order. */
 export async function getCards(ids: string[]) {
-  const rows = await db.property.findMany({ where: { id: { in: ids }, status: "PUBLISHED" }, select: { ...cardFields, id: true } });
+  const rows = await db.property.findMany({ where: { id: { in: ids }, ...PUBLIC }, select: { ...cardFields, id: true } });
   const cards = new Map(rows.map((row) => [row.id, toCard(row)]));
   return ids.map((id) => cards.get(id)).filter((card) => card !== undefined);
 }
@@ -76,6 +79,7 @@ export async function getListing(actor: MaybeActor, ref: string) {
     certificateProvided: Boolean(row.agency?.certificateNumber),
     features: row.features.map((f) => f.feature.name),
     photos: row.media,
+    isPublic: isPublic(row), ownerSuspended: row.ownerSuspended, areaSlug: row.suburb.slug,
     editId: mayManage ? row.id : null, mayReview: canReadReviewQueue(actor), mayContact: canContactProvider(actor, row),
   };
 }

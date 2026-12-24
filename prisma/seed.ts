@@ -72,10 +72,49 @@ async function addDayThree(db: PrismaClient) {
   await db.viewing.create({ data: { ...link, preferredTime: new Date(`${date}T10:00:00+02:00`), requestKey: randomUUID(), events: { create: { actorId: seeker.id, newStatus: "REQUESTED", note: "I can also come in the afternoon." } } } });
 }
 
+/** Day 4 examples: a verified review with a provider response, an ordinary review, a discussion, and a report for the community moderator. */
+async function addDayFour(db: PrismaClient) {
+  const user = (key: string) => db.user.findUnique({ where: { email: `${key}@vhudzulo.test` } });
+  const [seeker, provider, agent, otherOwner] = await Promise.all([user("seeker"), user("provider"), user("agent"), user("owner-b")]);
+  const property = await db.property.findFirst({ where: { title: "Sunbird Villa", status: "PUBLISHED", agency: { certificateNumber: "DEMO-0001" } } });
+  const suburb = await db.suburb.findFirst({ where: { name: "Rosebank" } });
+  if (!seeker || !provider || !agent || !otherOwner || !property || !suburb || await db.discussion.count()) return;
+  const requestKey = () => randomUUID();
+  const visited = new Date(Date.now() - 6 * DAY);
+  await db.$transaction([
+    db.viewing.create({
+      data: {
+        propertyId: property.id, seekerId: seeker.id, responsibleProviderId: agent.id, preferredTime: visited, confirmedTime: visited, status: "COMPLETED", seekerConfirmedAt: new Date(visited.getTime() + DAY), requestKey: requestKey(),
+        events: { create: { actorId: agent.id, oldStatus: "CONFIRMED", newStatus: "COMPLETED" } },
+      },
+    }),
+    db.review.create({
+      data: {
+        propertyId: property.id, authorId: seeker.id, rating: 4, trustLabel: "VERIFIED_VIEWING", requestKey: requestKey(), text: "The rooms are as bright as the pictures show. The road outside is busy in the morning, so visit early to hear it for yourself.",
+        comments: { create: { authorId: agent.id, providerResponse: true, requestKey: requestKey(), text: "Thank you for visiting. The bedrooms are on the quiet side, away from the road." } },
+      },
+    }),
+    db.review.create({ data: { propertyId: property.id, authorId: provider.id, rating: 3, requestKey: requestKey(), text: "I have only seen it from outside. The garden wall looks as if it needs some work." } }),
+    db.discussion.create({
+      data: {
+        suburbId: suburb.id, authorId: seeker.id, requestKey: requestKey(), title: "How is the walk to the station in the evening?", text: "I finish work at about seven and would walk home from the station. Do people who live here feel comfortable doing that?",
+        comments: { create: { authorId: otherOwner.id, requestKey: requestKey(), text: "The main road stays busy until about nine, and most people walk along that side." } },
+      },
+    }),
+    db.discussion.create({
+      data: {
+        suburbId: suburb.id, authorId: provider.id, requestKey: requestKey(), title: "Cheap loans, message me today", text: "This invented post breaks the community rules on advertising, so that a moderator has something to decide.",
+        reports: { create: { reporterId: seeker.id, reason: "SPAM", details: "This is advertising, not a discussion." } },
+      },
+    }),
+  ]);
+}
+
 export async function seed(db: PrismaClient) {
   const created = await addDayOne(db);
   await addDayTwo(db);
   await addDayThree(db);
+  await addDayFour(db);
   return created;
 }
 

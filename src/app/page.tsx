@@ -43,6 +43,7 @@ export default async function HomePage() {
 
           <div className="mb-4 flex items-baseline justify-between gap-4"><h2 className="text-2xl">Newest homes</h2><Link className="py-2 text-sm font-medium underline" href="/search">See all homes</Link></div>
           {listings.length > 0 ? <ListingGrid listings={listings} actor={actor} eager={Boolean(actor)} /> : <p className="panel text-center text-mute">The first homes will appear here soon.</p>}
+          <Link href="/areas" className="panel mt-8 block hover:bg-mist"><span className="block text-xl font-semibold">Discover a community</span><span className="mt-1 block leading-7 text-mute">Read and ask what it is like to live in a neighbourhood.</span></Link>
         </section>
       </main>
     </>

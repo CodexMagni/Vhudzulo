@@ -17,6 +17,7 @@ const STATUS_HELP: Partial<Record<string, string>> = {
   DRAFT: "Only you and people who manage this listing can see it.",
   PENDING_REVIEW: "A moderator will look at it within one working day. It is not public yet.",
   CHANGES_REQUESTED: "Make the changes below, then send it for review again.",
+  EXPIRED: "Its 60 days ended, so it left the site. If the home is still available, check the details and send it for review again.",
   SUSPENDED: "A moderator has hidden it from the public. It cannot be changed for now.",
   PUBLISHED: "It is public. Changing the price, location, photos or category sends it back for review.",
 };
