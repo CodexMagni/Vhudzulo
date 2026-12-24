@@ -1,7 +1,7 @@
 /**
  * Creating, editing, submitting and closing listings (LIST-1 to LIST-4).
  *
- * Status changes made here: Draft or Changes requested -> Pending review, and
+ * Status changes made here: Draft, Changes requested or Expired (a renewal) -> Pending review, and
  * Published -> Pending review when the price, location, photos or category change.
  *
  * Providers may keep editing while a listing is pending. Every edit moves `updatedAt`, and a
@@ -20,8 +20,8 @@ import { getCertificateProblems } from "./certificates";
 import { deletePhoto, isPhotoKey, readPhoto, storePhoto } from "./photos";
 import { reference } from "./properties";
 
-const EDITABLE: ListingStatus[] = ["DRAFT", "CHANGES_REQUESTED", "PENDING_REVIEW", "PUBLISHED"];
-const SUBMITTABLE: ListingStatus[] = ["DRAFT", "CHANGES_REQUESTED"];
+const EDITABLE: ListingStatus[] = ["DRAFT", "CHANGES_REQUESTED", "PENDING_REVIEW", "PUBLISHED", "EXPIRED"];
+const SUBMITTABLE: ListingStatus[] = ["DRAFT", "CHANGES_REQUESTED", "EXPIRED"];
 
 const withMedia = { media: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] } } satisfies Prisma.PropertyInclude;
 type Row = Prisma.PropertyGetPayload<{ include: typeof withMedia }>;

@@ -1,11 +1,8 @@
 /** Day 3: review, search, favourites, enquiries and viewings. Numbers in brackets are acceptance scenarios. */
 import { randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readSearch } from "@/lib/validation/search";
-import { loadActor } from "@/server/auth/actor";
 import { db } from "@/server/db";
-import type { Actor } from "@/server/policies";
 import { changeMember } from "@/server/services/agencies";
 import { getEnquiry, listEnquiries, replyToEnquiry, sendEnquiry } from "@/server/services/enquiries";
 import { getSaved, listFavourites, removeFavourite, saveFavourite } from "@/server/services/favourites";
@@ -15,23 +12,9 @@ import { getListing } from "@/server/services/properties";
 import { getOutstandingSteps } from "@/server/services/providers";
 import { searchListings } from "@/server/services/search";
 import { changeViewing, listViewings, requestViewing } from "@/server/services/viewings";
+import { agency, mailTo, person, run, type Person } from "./helpers";
 
 const hidden = { code: "NOT_FOUND" }, refused = { code: "FORBIDDEN" }, conflict = { code: "CONFLICT" };
-const run = randomUUID().slice(0, 8);
-type Person = { id: string; email: string; me: () => Promise<Actor> };
-
-async function person(name: string, staff = false): Promise<Person> {
-  const { id, email } = await db.user.create({ data: { name, email: `${name.toLowerCase()}-m-${run}@vhudzulo.test`, emailVerified: true, twoFactorEnabled: staff, staffRoles: staff ? { create: { role: "LISTING_MODERATOR" } } : undefined } });
-  return { id, email, me: async () => (await loadActor(id))! };
-}
-async function mailTo(p: Person) {
-  const files = (await readdir(".local/mail-test").catch(() => [])).filter((f) => f.endsWith(`-${p.email}.json`)).sort();
-  return Promise.all(files.map(async (f) => JSON.parse(await readFile(`.local/mail-test/${f}`, "utf8")) as { subject: string; url: string; text: string }));
-}
-async function agency(name: string, owner: Person, agent: Person) {
-  const current = { certificateNumber: "T-1", certificateExpiry: new Date("2099-01-01") };
-  return (await db.agency.create({ data: { name, slug: `${name.toLowerCase()}-${run}`, ...current, memberships: { create: [{ userId: owner.id, role: "OWNER" }, { userId: agent.id, role: "AGENT", ...current }] } } })).id;
-}
 async function listing(data: object, status: "PUBLISHED" | "PENDING_REVIEW" = "PUBLISHED") {
   const now = Date.now();
   const row = await db.property.create({
@@ -54,7 +37,7 @@ let seeker: Person, stranger: Person, landlord: Person, moderator: Person, owner
 let agencyA = "", profile = "", suburb: { id: string };
 
 beforeAll(async () => {
-  [seeker, stranger, landlord, moderator, ownerA, agentA, ownerB, agentB] = await Promise.all([person("Seeker"), person("Stranger"), person("Landlord"), person("Moderator", true), person("OwnerA"), person("AgentA"), person("OwnerB"), person("AgentB")]) as [Person, Person, Person, Person, Person, Person, Person, Person];
+  [seeker, stranger, landlord, moderator, ownerA, agentA, ownerB, agentB] = await Promise.all([person("Seeker"), person("Stranger"), person("Landlord"), person("Moderator", "LISTING_MODERATOR"), person("OwnerA"), person("AgentA"), person("OwnerB"), person("AgentB")]) as [Person, Person, Person, Person, Person, Person, Person, Person];
   suburb = await db.suburb.findFirstOrThrow({ where: { name: "Summerstrand" } });
   agencyA = await agency("Alpha", ownerA, agentA);
   await agency("Bravo", ownerB, agentB);
@@ -88,7 +71,7 @@ describe("review", () => {
     const mine = await listing({ ...byLandlord() }, "PENDING_REVIEW");
     await expect(decide(landlord, mine.id, "APPROVED")).rejects.toMatchObject(refused);
     await expect(decide(seeker, mine.id, "APPROVED")).rejects.toMatchObject(hidden);
-    const both = await person("Both", true);
+    const both = await person("Both", "LISTING_MODERATOR");
     await db.agencyMembership.create({ data: { agencyId: agencyA, userId: both.id, role: "AGENT" } });
     const agencys = await listing(byAgentA(), "PENDING_REVIEW");
     await expect(decide(both, agencys.id, "APPROVED")).rejects.toMatchObject(refused);

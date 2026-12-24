@@ -8,9 +8,9 @@ type Update = { subject: string; intro: string; label: string; path: string };
  * that is down must not undo the change, so a failure is logged and not thrown.
  * Messages never contain what somebody wrote, an address or another person's contact details.
  */
-export async function notify(userId: string, { subject, intro, label, path }: Update) {
+export async function notify(userId: string, { subject, intro, label, path }: Update, { evenIfSuspended = false } = {}) {
   try {
-    const user = await db.user.findFirst({ where: { id: userId, status: "ACTIVE" }, select: { email: true } });
+    const user = await db.user.findFirst({ where: { id: userId, ...(!evenIfSuspended && { status: "ACTIVE" }) }, select: { email: true } });
     if (!user) return;
     await sendMail({
       to: user.email, subject, intro,

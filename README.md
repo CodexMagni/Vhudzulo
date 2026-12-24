@@ -39,7 +39,17 @@ Staff accounts must set up an authenticator app at first login before the staff 
 4. A logged-in person saves it, sends an enquiry or requests a viewing.
 5. The provider replies (`/provide/enquiries`) and confirms the viewing (`/provide/viewings`).
 
-Both sides are emailed at each step.
+Both sides are emailed at each step. After 60 days a listing leaves the site, and its provider can send it for review again.
+
+## The community
+
+- Anyone can read reviews on a property page, and discussions under `/areas`. Logged-in people can post, comment, mark posts as helpful and report them.
+- A review says "Verified viewing" only when the provider marked the viewing as completed and the seeker confirmed it.
+- Community moderators handle reports at `/staff/reports` and can pass one to an administrator. Authors see decisions, and appeal, at `/dashboard/posts`. A different moderator decides an appeal.
+
+## Administration
+
+Administrators suspend and restore people (`/staff/users`) and agencies (`/staff/agencies`). Their listings leave the site and come back with them. `/staff/audit` shows the audit records, which nobody can change.
 
 ## Check it
 
@@ -65,3 +75,5 @@ The browser tests use the production build with their own database, emails and p
 ## Staging
 
 On a Linux server with Docker, copy `.env.staging.example` to `.env.staging`, fill it in, then run the command at the top of `deploy/compose.staging.yml`.
+
+`sh deploy/backup.sh <folder>` saves the database and photos, and `sh deploy/test-restore.sh <file>` proves that a backup works.

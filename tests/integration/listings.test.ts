@@ -257,11 +257,20 @@ describe("submission and status rules", () => {
   it("finished and suspended listings cannot be changed or submitted", async () => {
     const me = await seller.me();
     const { id } = await listings.createListing(me, { ...basics(), owner: { providerProfileId: sellerProfile } });
-    for (const status of ["REJECTED", "SUSPENDED", "SOLD", "RENTED", "WITHDRAWN", "EXPIRED"] as const) {
+    for (const status of ["REJECTED", "SUSPENDED", "SOLD", "RENTED", "WITHDRAWN"] as const) {
       await db.property.update({ where: { id }, data: { status } });
       await expect(edit(seller, id, { title: "Changed title" })).rejects.toMatchObject({ code: "CONFLICT" });
       await expect(listings.submitListing(me, id)).rejects.toMatchObject({ code: "CONFLICT" });
     }
+  });
+
+  it("an expired listing can be corrected and sent for review, but never goes straight back to the public", async () => {
+    const me = await A.agent.me();
+    await edit(A.agent, listingA, complete);
+    await db.property.update({ where: { id: listingA }, data: { status: "EXPIRED" } });
+    expect(await edit(A.agent, listingA, { ...complete, price: 1_234_000 })).toMatchObject({ status: "EXPIRED" });
+    expect(await listings.submitListing(me, listingA)).toEqual({ status: "PENDING_REVIEW" });
+    await db.property.update({ where: { id: listingA }, data: { status: "CHANGES_REQUESTED" } });
   });
 
   it("the provider sees the moderator's reason and can send the listing again", async () => {

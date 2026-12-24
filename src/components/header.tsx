@@ -13,6 +13,7 @@ export function Header({ actor }: { actor: MaybeActor }) {
           <Link className={link} href="/search?category=SALE">Buy</Link>
           <Link className={link} href="/search?category=RENT">Rent</Link>
           <Link className={link} href="/search?category=DEVELOPMENT">Developments</Link>
+          <Link className={link} href="/areas">Neighbourhoods</Link>
           <Link className={link} href="/provide/start">Advertise</Link>
         </div>
         {actor ? (

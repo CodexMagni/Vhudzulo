@@ -5,11 +5,14 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { FavouriteButton } from "@/components/favourite-button";
 import { Specs } from "@/components/listing-card";
+import { pageNumber } from "@/components/pager";
 import { Photo } from "@/components/photo";
+import { Reviews } from "@/components/reviews";
 import { ButtonLink } from "@/components/ui/button";
 import { formatPrice, label } from "@/lib/format";
 import { getActor } from "@/server/auth/session";
 import { AppError } from "@/server/errors";
+import { getReviews } from "@/server/services/community";
 import { getSaved } from "@/server/services/favourites";
 import { getListing } from "@/server/services/properties";
 import { ContactPanel } from "./contact";
@@ -28,10 +31,12 @@ export async function generateMetadata({ params }: PageProps<"/property/[referen
   return { title: `${listing.title}, ${listing.suburb}` };
 }
 
-export default async function PropertyPage({ params }: PageProps<"/property/[reference]">) {
+export default async function PropertyPage({ params, searchParams }: PageProps<"/property/[reference]">) {
   const listing = await load((await params).reference);
   const actor = await getActor();
   const saved = await getSaved(actor, [listing.reference]);
+  const page = pageNumber((await searchParams).reviews);
+  const reviews = await getReviews(actor, listing.reference, page);
   const chip = "rounded-full bg-white/15 px-4 py-2 text-sm font-medium backdrop-blur";
   return (
     <main id="main" className="bg-deep text-white">
@@ -40,17 +45,17 @@ export default async function PropertyPage({ params }: PageProps<"/property/[ref
           {listing.photo && <Photo fileKey={listing.photo.fileKey} alt={listing.photo.altText || listing.title} eager sizes="(min-width: 1024px) 700px, 100vw" className="object-cover lg:rounded-3xl" />}
           <div className="absolute inset-0 bg-gradient-to-t from-deep to-transparent to-45% lg:hidden" />
           <Link href="/search" aria-label="Back to homes" className="absolute left-4 top-4 grid size-12 place-items-center rounded-full bg-deep/70 backdrop-blur"><ChevronLeft className="size-6" aria-hidden /></Link>
-          {listing.status === "PUBLISHED" && <div className="absolute right-4 top-4"><FavouriteButton reference={listing.reference} title={listing.title} saved={saved.has(listing.reference)} signedIn={actor !== null} className="bg-deep/70 backdrop-blur" /></div>}
+          {listing.isPublic && <div className="absolute right-4 top-4"><FavouriteButton reference={listing.reference} title={listing.title} saved={saved.has(listing.reference)} signedIn={actor !== null} className="bg-deep/70 backdrop-blur" /></div>}
         </div>
 
         <div className="relative -mt-16 px-5 pb-16 lg:mt-0 lg:px-0">
-          {listing.status !== "PUBLISHED" && <p className="mb-4 rounded-2xl bg-amber-200 px-4 py-3 text-sm font-medium text-ink">Preview. This listing is not public: {label(listing.status).toLowerCase()}.</p>}
+          {!listing.isPublic && <p className="mb-4 rounded-2xl bg-amber-200 px-4 py-3 text-sm font-medium text-ink">Preview. This listing is not public: {listing.ownerSuspended ? "its provider is suspended" : label(listing.status).toLowerCase()}.</p>}
           <div className="flex flex-wrap gap-2">
             <span className={chip}>{listing.category === "RENT" ? "To rent" : listing.category === "SALE" ? "For sale" : "Development"}</span>
             <span className={chip}>{label(listing.type)}</span>
           </div>
           <h1 className="mt-4 text-3xl lg:text-4xl">{listing.title}</h1>
-          <p className="mt-2 flex items-center gap-2 text-white/85"><MapPin className="size-5" aria-hidden />{listing.address && `${listing.address}, `}{listing.suburb}, {listing.city}</p>
+          <p className="mt-2 flex items-center gap-2 text-white/85"><MapPin className="size-5" aria-hidden /><span>{listing.address && `${listing.address}, `}<Link className="underline" href={`/areas/${listing.areaSlug}`}>{listing.suburb}</Link>, {listing.city}</span></p>
           <p className="mt-6 text-3xl font-semibold">{formatPrice(listing.price, listing.rentalPeriod)}{listing.negotiable && <span className="ml-3 text-base font-normal text-white/80">Negotiable</span>}</p>
           <Specs listing={listing} className="mt-4 !text-base text-white/90" />
           {(listing.editId || listing.mayReview) && (
@@ -86,6 +91,7 @@ export default async function PropertyPage({ params }: PageProps<"/property/[ref
           <p className="mt-8 text-sm leading-6 text-white/80">Stay safe: never pay a deposit before you have viewed the property and confirmed who owns it.</p>
         </div>
       </div>
+      {reviews && <Reviews data={reviews} reference={listing.reference} page={page} signedIn={actor !== null} />}
     </main>
   );
 }

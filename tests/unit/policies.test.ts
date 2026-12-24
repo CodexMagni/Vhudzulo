@@ -32,8 +32,8 @@ type Person = keyof typeof PEOPLE;
 const everyone = Object.keys(PEOPLE) as Person[];
 const signedIn = everyone.filter((p) => p !== "guest");
 
-const privateListing = (status: ListingFacts["status"]): ListingFacts => ({ status, createdById: "landlord", assignedAgentId: null, agencyId: null, providerProfileId: "profile-1" });
-const agencyListing = (status: ListingFacts["status"]): ListingFacts => ({ status, createdById: "agentA", assignedAgentId: "agentA", agencyId: "A", providerProfileId: null });
+const privateListing = (status: ListingFacts["status"]): ListingFacts => ({ status, ownerSuspended: false, createdById: "landlord", assignedAgentId: null, agencyId: null, providerProfileId: "profile-1" });
+const agencyListing = (status: ListingFacts["status"]): ListingFacts => ({ status, ownerSuspended: false, createdById: "agentA", assignedAgentId: "agentA", agencyId: "A", providerProfileId: null });
 const about = (listing: ListingFacts, responsibleProviderId: string): ConversationFacts => ({ seekerId: "seeker", responsibleProviderId, listing });
 
 const privateManagers: Person[] = ["landlord"];
@@ -56,6 +56,19 @@ const MATRIX: [string, (a: MaybeActor) => boolean, Person[]][] = [
   ["decide an agency listing", (a) => can.canDecideListing(a, agencyListing("PENDING_REVIEW")), ["listingModerator"]],
   ["contact a private provider", (a) => can.canContactProvider(a, privateListing("PUBLISHED")), signedIn.filter((p) => p !== "landlord")],
   ["contact an agency", (a) => can.canContactProvider(a, agencyListing("PUBLISHED")), signedIn.filter((p) => !["agentA", "colleagueA", "managerA", "ownerA"].includes(p))],
+  ["review agency A's public listing", (a) => can.canReviewListing(a, agencyListing("PUBLISHED")), signedIn.filter((p) => !["agentA", "colleagueA", "managerA", "ownerA"].includes(p))],
+  ["see a listing whose agency is suspended", (a) => can.canViewListing(a, { ...agencyListing("PUBLISHED"), ownerSuspended: true }), [...agencyManagers, "listingModerator"]],
+  ["contact a suspended agency", (a) => can.canContactProvider(a, { ...agencyListing("PUBLISHED"), ownerSuspended: true }), []],
+  ["decide a new report", (a) => can.canActOnReport(a, { status: "OPEN", authorId: "seeker", appealedModeratorId: null }), ["communityModerator"]],
+  ["decide an escalated report", (a) => can.canActOnReport(a, { status: "ESCALATED", authorId: "seeker", appealedModeratorId: null }), ["admin", "superAdmin"]],
+  ["decide a report about their own post", (a) => can.canActOnReport(a, { status: "OPEN", authorId: a?.userId ?? "", appealedModeratorId: null }), []],
+  ["decide an appeal against their own decision", (a) => can.canActOnReport(a, { status: "OPEN", authorId: "seeker", appealedModeratorId: a?.userId ?? "" }), []],
+  ["open the reports area", (a) => can.reportQueues(a).length > 0, ["communityModerator", "admin", "superAdmin"]],
+  ["suspend the seeker", (a) => can.canChangeUserStatus(a, { userId: "seeker", staffRoles: [] }), ["admin", "superAdmin"]],
+  ["suspend an administrator", (a) => can.canChangeUserStatus(a, { userId: "admin", staffRoles: ["ADMIN"] }), ["superAdmin"]],
+  ["suspend themselves", (a) => can.canChangeUserStatus(a, { userId: a?.userId ?? "", staffRoles: [] }), []],
+  ["see the list of agencies", can.canViewAgencies, ["support", "admin", "superAdmin"]],
+  ["suspend an agency", can.canManageAgencies, ["admin", "superAdmin"]],
   ["contact a provider about a draft", (a) => can.canContactProvider(a, privateListing("DRAFT")), []],
   ["read a private enquiry", (a) => can.canViewConversation(a, about(privateListing("PUBLISHED"), "landlord")), ["seeker", "landlord"]],
   ["read an agency enquiry", (a) => can.canViewConversation(a, about(agencyListing("PUBLISHED"), "agentA")), ["seeker", ...agencyManagers]],

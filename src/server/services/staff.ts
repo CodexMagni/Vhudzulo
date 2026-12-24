@@ -2,12 +2,13 @@ import type { StaffRoleName } from "@/generated/prisma/enums";
 import { db } from "@/server/db";
 import { AppError, forbidden, notFound } from "@/server/errors";
 import { canChangeStaffRole, canManageUsers, canViewUsers, type MaybeActor } from "@/server/policies";
-import { writeAudit } from "./audit";
+import { recordAccess, writeAudit } from "./audit";
 
 const PAGE_SIZE = 24;
 
 export async function listUsers(actor: MaybeActor, { query = "", page = 1 } = {}) {
-  if (!canViewUsers(actor)) throw notFound();
+  if (!actor || !canViewUsers(actor)) throw notFound();
+  await recordAccess(actor, "access.users", query ? { searched: query } : {});
   const where = query
     ? { OR: [{ name: { contains: query, mode: "insensitive" as const } }, { email: { contains: query, mode: "insensitive" as const } }] }
     : {};

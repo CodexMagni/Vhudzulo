@@ -78,14 +78,14 @@ export async function submitListing(page: Page, title: string) {
   return page.url();
 }
 
-/** Registers a new person, makes them a listing moderator and turns on two-factor login in the browser. */
-export async function becomeModerator(page: Page, name: string) {
+/** Registers a new person, gives them a staff role and turns on two-factor login in the browser. */
+export async function becomeModerator(page: Page, name: string, role: "LISTING_MODERATOR" | "COMMUNITY_MODERATOR" | "ADMIN" = "LISTING_MODERATOR") {
   const email = freshEmail("moderator");
   await page.goto("/register");
   await register(page, name, email);
   const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL ?? "postgresql://vhudzulo:vhudzulo@localhost:54329/vhudzulo_e2e" });
   await db.connect();
-  await db.query(`INSERT INTO "StaffRole" ("id", "userId", "role") SELECT gen_random_uuid(), "id", 'LISTING_MODERATOR' FROM "User" WHERE "email" = $1`, [email]);
+  await db.query(`INSERT INTO "StaffRole" ("id", "userId", "role") SELECT gen_random_uuid(), "id", $2::"StaffRoleName" FROM "User" WHERE "email" = $1`, [email, role]);
   await db.end();
   await page.goto("/staff/listings");
   await page.getByLabel("Your password").fill(PASSWORD);

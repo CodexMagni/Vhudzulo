@@ -20,5 +20,5 @@ export const replySchema = z.object({ message: z.string().trim().min(1, "Write a
 export const viewingSchema = z.object({ preferredTime: futureTime, note, requestKey }).strict();
 export const viewingChangeSchema = z.union([
   z.object({ action: z.literal("reschedule"), time: futureTime, note }).strict(),
-  z.object({ action: z.enum(["confirm", "decline", "cancel", "complete", "no_show"]), note }).strict(),
+  z.object({ action: z.enum(["confirm", "decline", "cancel", "complete", "no_show", "attended"]), note }).strict(),
 ]);

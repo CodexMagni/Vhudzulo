@@ -35,6 +35,7 @@ describe("viewing steps", () => {
     expect(viewingActions(status, "provider", false)).toEqual(provider);
     expect(viewingActions(status, "seeker", true)).toEqual(seekerAfter);
     expect(viewingActions(status, "provider", true)).toEqual(providerAfter);
+    expect(viewingActions(status, "seeker", true, false)).toEqual(status === "COMPLETED" ? ["attended"] : seekerAfter);
   });
 });
 

@@ -3,7 +3,7 @@ import type { Prisma, Property } from "@/generated/prisma/client";
 import type { Side } from "@/lib/viewings";
 import { db, type Tx } from "@/server/db";
 import { conflict, forbidden, notFound, signedOut, tooMany } from "@/server/errors";
-import { canActAsProvider, canContactProvider, type Actor, type ConversationFacts, type MaybeActor } from "@/server/policies";
+import { canActAsProvider, canContactProvider, isPublic, type Actor, type ConversationFacts, type MaybeActor } from "@/server/policies";
 import { parseReference } from "./properties";
 
 export const PAGE = 24;
@@ -26,7 +26,7 @@ export async function openContact(tx: Tx, actor: MaybeActor, ref: string) {
   if (!actor) throw signedOut();
   const number = parseReference(ref);
   const listing = number === null ? null : await tx.property.findUnique({ where: { number } });
-  if (!listing || listing.status !== "PUBLISHED") throw notFound();
+  if (!listing || !isPublic(listing)) throw notFound();
   if (!canContactProvider(actor, listing)) throw forbidden("You manage this listing, so you cannot contact yourself about it.");
   const providerId = await responsiblePerson(tx, listing);
   if (!providerId) throw conflict("This provider cannot receive messages right now.");
@@ -67,11 +67,11 @@ export async function countWaiting(actor: Actor) {
   return { enquiries, viewings };
 }
 
-export const about = { select: { number: true, title: true, status: true, createdById: true, assignedAgentId: true, agencyId: true, providerProfileId: true, suburb: { select: { name: true } }, agency: { select: { name: true } }, providerProfile: { select: { displayName: true } } } } satisfies Prisma.PropertyDefaultArgs;
+export const about = { select: { number: true, title: true, status: true, ownerSuspended: true, createdById: true, assignedAgentId: true, agencyId: true, providerProfileId: true, suburb: { select: { name: true } }, agency: { select: { name: true } }, providerProfile: { select: { displayName: true } } } } satisfies Prisma.PropertyDefaultArgs;
 type About = Prisma.PropertyGetPayload<typeof about>;
 
 /** What each side sees of the listing and of the other person: a name, never an email address or phone number. */
 export const summary = (p: About, side: Side, names: { seeker: string; provider: string }) => ({
-  reference: `VHU-${p.number}`, title: p.title, suburb: p.suburb.name, isPublic: p.status === "PUBLISHED",
+  reference: `VHU-${p.number}`, title: p.title, suburb: p.suburb.name, isPublic: isPublic(p),
   with: side === "provider" ? names.seeker : p.agency ? `${names.provider}, ${p.agency.name}` : p.providerProfile!.displayName,
 });
