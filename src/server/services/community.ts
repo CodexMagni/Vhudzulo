@@ -6,7 +6,9 @@ import type { commentSchema, discussionSchema, reviewSchema } from "@/lib/valida
 import { db } from "@/server/db";
 import { conflict, forbidden, notFound, signedOut } from "@/server/errors";
 import { canManageListing, canReviewListing, isPublic, type MaybeActor } from "@/server/policies";
-import { findContent, limitPosts, lockPerson, sameRequest, target } from "./content";
+import { notify } from "@/server/jobs/notify";
+import { responsiblePerson } from "./contact";
+import { findContent, findPlace, limitPosts, lockPerson, sameRequest, target } from "./content";
 import { listPublished, parseReference, PUBLIC } from "./properties";
 
 const PAGE = 24;
@@ -64,6 +66,14 @@ export async function getReviews(actor: MaybeActor, ref: string, page = 1) {
     mayReview: own === 0 && canReviewListing(actor, listing), manages: canManageListing(actor, listing),
     reviews: rows.map((r) => ({ ...post(actor, r), rating: r.rating, verified: r.trustLabel === "VERIFIED_VIEWING", comments: threadOf(actor, r.comments) })),
   };
+}
+
+/** Questions and comments directly under a property. */
+export async function getPropertyComments(actor: MaybeActor, ref: string) {
+  const number = parseReference(ref);
+  const listing = number === null ? null : await db.property.findUnique({ where: { number }, include: { comments: commentsFor(actor) } });
+  if (!listing || !isPublic(listing)) return null;
+  return { manages: canManageListing(actor, listing), comments: threadOf(actor, listing.comments) };
 }
 
 export async function listAreas() {
@@ -141,22 +151,26 @@ export async function createDiscussion(actor: MaybeActor, slug: string, { title,
 export async function createComment(actor: MaybeActor, { on, id, parentId, text, requestKey }: z.infer<typeof commentSchema>) {
   if (!actor) throw signedOut();
   const { userId } = actor;
-  return db.$transaction(async (tx) => {
+  const { created, tell } = await db.$transaction(async (tx) => {
     await lockPerson(tx, userId);
     const repeat = sameRequest(await tx.comment.findUnique({ where: { requestKey }, select: { id: true, authorId: true } }), userId);
-    if (repeat) return repeat;
-    const place = await findContent(tx, on, id);
+    if (repeat) return { created: repeat, tell: null };
+    const place = await findPlace(tx, on, id);
     if (!place?.visible) throw notFound();
     if (place.locked) throw conflict("A moderator has locked this discussion, so it takes no new comments.");
     if (parentId) {
       // Replies go one level deep, and always in the same conversation.
-      const parent = await tx.comment.findFirst({ where: { id: parentId, ...target(on, id), parentId: null, status: "VISIBLE" }, select: { id: true } });
+      const parent = await tx.comment.findFirst({ where: { id: parentId, ...place.where, parentId: null, status: "VISIBLE" }, select: { id: true } });
       if (!parent) throw notFound();
     }
     await limitPosts(tx, userId);
     const providerResponse = place.listing !== null && canManageListing(actor, place.listing);
-    return tx.comment.create({ data: { ...target(on, id), parentId, authorId: userId, text, requestKey, providerResponse }, select: { id: true } });
+    const created = await tx.comment.create({ data: { ...place.where, parentId, authorId: userId, text, requestKey, providerResponse }, select: { id: true } });
+    const providerId = on === "property" && !providerResponse ? await responsiblePerson(tx, place.listing!) : null;
+    return { created, tell: providerId && { providerId, title: place.about, path: place.href } };
   });
+  if (tell) await notify(tell.providerId, { subject: `New comment on ${tell.title}`, intro: `Somebody commented on your listing “${tell.title}”. Everyone can see your answer.`, label: "Read the comment", path: tell.path });
+  return created;
 }
 
 export async function setHelpful(actor: MaybeActor, type: ContentType, id: string, helpful: boolean) {

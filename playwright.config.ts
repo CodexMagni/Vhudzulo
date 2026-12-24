@@ -3,12 +3,15 @@ import { defineConfig, devices } from "@playwright/test";
 // Tests run against the production build: `npm run build` first.
 const url = "http://localhost:3100";
 
+/** E2E_FAR=3 allows three times as long, for a database on another continent. */
+const far = Number(process.env.E2E_FAR ?? 1);
+
 export default defineConfig({
   testDir: "tests/e2e",
-  timeout: 60_000,
+  timeout: 60_000 * far,
   // One at a time: the site, the database and two browsers together overload an 8 GB computer.
   workers: 1,
-  expect: { timeout: 10_000 },
+  expect: { timeout: 10_000 * far },
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   use: { baseURL: url, trace: "retain-on-failure", channel: process.env.PW_CHANNEL },

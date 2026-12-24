@@ -3,7 +3,7 @@ import { asVisitor, expect, freshEmail, logIn, noSidewaysScroll, register, submi
 import { becomeModerator, mailLink } from "./helpers";
 
 test("the core journey: submit, approve, find, save, enquire, reply, request and confirm", async ({ page, browser, baseURL }, info) => {
-  test.setTimeout(170_000);
+  test.setTimeout(170_000 * Number(process.env.E2E_FAR ?? 1));
   const title = `Journey home ${info.project.name}`;
   const another = async () => (await browser.newContext({ baseURL, extraHTTPHeaders: asVisitor(), viewport: page.viewportSize() })).newPage();
   const [provider, moderator] = [await another(), await another()];
@@ -27,7 +27,7 @@ test("the core journey: submit, approve, find, save, enquire, reply, request and
   // A guest finds it by suburb, with a spelling mistake, and price.
   await page.goto("/search");
   await page.getByPlaceholder("Suburb, city or keyword").fill("melvile");
-  if (info.project.name === "phone") await page.getByRole("button", { name: "Filter and sort" }).click();
+  await page.getByRole("button", { name: "Filter" }).click();
   await page.getByLabel("Lowest price (R)").fill("1 800 000");
   await page.getByLabel("Highest price (R)").fill("1 900 000");
   await page.getByRole("button", { name: "Show homes" }).click();

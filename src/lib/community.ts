@@ -4,6 +4,9 @@ import type { ContentStatus, ModerationActionType, ReportStatus } from "@/genera
 export const CONTENT_TYPES = ["review", "discussion", "comment"] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 
+/** Where a comment can be written. */
+export type CommentPlace = "property" | "review" | "discussion";
+
 /** Decisions an author can appeal. Each can be undone. */
 export const APPEALABLE: ModerationActionType[] = ["HIDE", "REMOVE", "LOCK"];
 

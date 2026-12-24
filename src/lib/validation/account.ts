@@ -44,4 +44,11 @@ export const profileSchema = z.object({
   marketingEmails: z.boolean(),
 }).strict();
 
+/** What a person who looks for a home may tell us after signing up. */
+export const welcomeSchema = z.object({
+  phone: profileSchema.shape.phone,
+  lookingFor: z.enum(["SALE", "RENT", "DEVELOPMENT"]).nullable(),
+  lookingInId: z.uuid().nullable(),
+}).strict();
+
 export type ProfileInput = z.infer<typeof profileSchema>;

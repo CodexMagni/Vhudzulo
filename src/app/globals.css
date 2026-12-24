@@ -27,7 +27,8 @@
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
 
-@utility shell { @apply mx-auto w-full max-w-6xl px-5; }
+/* Fills laptops and most monitors. Only very wide screens get empty sides. */
+@utility shell { @apply mx-auto w-full max-w-[120rem] px-5 lg:px-10 2xl:px-16; }
 @utility panel { @apply rounded-3xl bg-white p-6 shadow-[0_8px_30px_rgb(23_49_45/0.06)]; }
 @utility scroll-row { overflow-x: auto; scrollbar-width: none; }
 @utility pine-fill { background: linear-gradient(120deg, #17312d, #2f524b); }

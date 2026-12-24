@@ -25,4 +25,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!api|_next/static|_next/image|demo|icon|manifest).*)"] };
+export const config = { matcher: ["/((?!api|_next/static|_next/image|demo|home.webp|icon|manifest).*)"] };

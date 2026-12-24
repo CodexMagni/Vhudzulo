@@ -2,10 +2,12 @@
 import { useState } from "react";
 import { SuburbSelect } from "@/components/suburb-select";
 import { Field, Notice, SelectField } from "@/components/ui/field";
+import { ButtonLink } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formText, useSubmit } from "@/components/use-submit";
 import { label } from "@/lib/format";
-import { PROPERTY_TYPES, RENTAL_PERIODS } from "@/lib/validation/listing";
+import { uploadPhotos } from "@/lib/upload-photos";
+import { MAX_PHOTOS, PHOTO_TYPES, PROPERTY_TYPES, RENTAL_PERIODS } from "@/lib/validation/listing";
 import type { ListingChoices } from "@/server/services/listings";
 
 export type OwnerOption = { key: string; name: string; owner: { agencyId: string } | { providerProfileId: string }; categories: { value: string; label: string }[] };
@@ -14,6 +16,9 @@ export function NewListingForm({ owners, initial, suburbs }: { owners: OwnerOpti
   const { busy, problem, fields, send } = useSubmit();
   const [ownerKey, setOwnerKey] = useState(initial);
   const owner = owners.find((o) => o.key === ownerKey) ?? owners[0]!;
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [progress, setProgress] = useState("");
+  const [saved, setSaved] = useState<{ editor: string; failed: string[] } | null>(null);
   const [picked, setPicked] = useState("");
   const category = owner.categories.some((c) => c.value === picked) ? picked : owner.categories[0]!.value;
 
@@ -25,7 +30,20 @@ export function NewListingForm({ owners, initial, suburbs }: { owners: OwnerOpti
       owner: owner.owner, title: formText(form, "title"), category, type: formText(form, "type"), suburbId: formText(form, "suburbId"),
       price: price === "" ? null : Number(price), rentalPeriod: category === "RENT" ? formText(form, "rentalPeriod") : null,
     });
-    if (listing) window.location.assign(`/provide/listings/${listing.id}`);
+    if (!listing) return;
+    const editor = `/provide/listings/${listing.id}`;
+    const { failed } = await uploadPhotos(listing.id, photos, setProgress);
+    if (failed.length) setSaved({ editor, failed });
+    else window.location.assign(editor);
+  }
+  // The draft exists now, so the form must not be sent a second time.
+  if (saved) {
+    return (
+      <div className="panel space-y-4">
+        <Notice tone="error"><strong>Your draft is saved, but some photos were not added.</strong><ul>{saved.failed.map((f) => <li key={f}>{f}</li>)}</ul></Notice>
+        <ButtonLink href={saved.editor} arrow className="w-full">Continue to your listing</ButtonLink>
+      </div>
+    );
   }
   return (
     <form method="post" onSubmit={submit} noValidate className="panel space-y-4">
@@ -39,7 +57,14 @@ export function NewListingForm({ owners, initial, suburbs }: { owners: OwnerOpti
         <Field label={category === "RENT" ? "Rent in rand" : "Price in rand"} name="price" inputMode="decimal" error={fields.price} />
         {category === "RENT" && <SelectField label="Paid every" name="rentalPeriod" error={fields.rentalPeriod}>{RENTAL_PERIODS.map((p) => <option key={p} value={p}>{label(p)}</option>)}</SelectField>}
       </div>
-      <SubmitButton arrow disabled={busy} className="w-full">Save draft and continue</SubmitButton>
+      <div>
+        <label htmlFor="photos" className="mb-1.5 block text-sm font-medium">Photos</label>
+        <input id="photos" type="file" multiple accept={PHOTO_TYPES.join(",")} aria-describedby="photos-hint" onChange={(e) => setPhotos([...(e.target.files ?? [])].slice(0, MAX_PHOTOS))}
+          className="w-full rounded-2xl border border-line bg-white p-2 text-sm file:mr-3 file:min-h-10 file:rounded-xl file:border-0 file:bg-mist file:px-4 file:font-medium" />
+        <p id="photos-hint" className="mt-1.5 text-sm text-mute">{photos.length > 0 ? `${photos.length} chosen. ` : ""}Choose up to {MAX_PHOTOS} at once. JPEG, PNG or WebP, up to 10 MB each. You can add more later.</p>
+      </div>
+      <p role="status" className="text-sm">{progress}</p>
+      <SubmitButton arrow disabled={busy || progress !== ""} className="w-full">Save draft and continue</SubmitButton>
     </form>
   );
 }

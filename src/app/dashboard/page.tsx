@@ -1,19 +1,19 @@
 import { Building2, CalendarDays, ChevronRight, Home, MessageSquare, ShieldCheck } from "lucide-react";
 import Link from "@/components/link";
-import { Notice } from "@/components/ui/field";
 import { ButtonLink } from "@/components/ui/button";
+import { ListingGrid } from "@/components/listing-grid";
 import { label } from "@/lib/format";
 import { requireActor } from "@/server/auth/session";
 import { canManageUsers, canReadReviewQueue, canViewUsers } from "@/server/policies";
 import { countOwnActivity } from "@/server/services/account";
 import { getOutstandingSteps } from "@/server/services/providers";
+import { getSuggested } from "@/server/services/suggestions";
 
 export const metadata = { title: "Your account" };
 
-export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
+export default async function DashboardPage() {
   const actor = await requireActor("/dashboard");
-  const { welcome } = await searchParams;
-  const [activity, steps] = await Promise.all([countOwnActivity(actor), getOutstandingSteps(actor)]);
+  const [activity, steps, suggested] = await Promise.all([countOwnActivity(actor), getOutstandingSteps(actor), getSuggested(actor)]);
 
   const areas = [
     ...(actor.providers.length ? [{ href: "/provide/listings", title: "My listings", text: actor.providers.map((p) => label(p.type)).join(", "), icon: Home }] : []),
@@ -29,7 +29,6 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   return (
     <div className="space-y-7">
       <h1 className="text-3xl">Hello, {actor.name.split(" ")[0]}</h1>
-      {welcome && <Notice><strong>Your email is confirmed.</strong> Tell us what you are here to do on your <Link className="font-medium underline" href="/dashboard/profile">profile</Link>.</Notice>}
       {actor.staffNeedsTwoFactor && (
         <div className="panel">
           <h2 className="text-xl">Turn on two-factor login</h2>
@@ -52,6 +51,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           </li>
         ))}
       </ul>
+      {suggested.length > 0 && (
+        <section>
+          <div className="mb-3 flex items-baseline justify-between gap-4"><h2 className="text-xl">Homes for you</h2><Link className="py-2 text-sm font-medium underline" href="/welcome?as=seeker">Change what you look for</Link></div>
+          <ListingGrid listings={suggested} actor={actor} />
+        </section>
+      )}
       {areas.length === 0 && steps.length === 0 && <p>Have a property to sell or rent out? <Link className="font-medium underline" href="/provide/start">Advertise it on Vhudzulo</Link>.</p>}
       {areas.length > 0 && (
         <section>

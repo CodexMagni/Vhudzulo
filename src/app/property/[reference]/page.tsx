@@ -7,14 +7,17 @@ import { FavouriteButton } from "@/components/favourite-button";
 import { Specs } from "@/components/listing-card";
 import { pageNumber } from "@/components/pager";
 import { Photo } from "@/components/photo";
+import { ListingGrid } from "@/components/listing-grid";
+import { PropertyComments } from "@/components/property-comments";
 import { Reviews } from "@/components/reviews";
 import { ButtonLink } from "@/components/ui/button";
 import { formatPrice, label } from "@/lib/format";
 import { getActor } from "@/server/auth/session";
 import { AppError } from "@/server/errors";
-import { getReviews } from "@/server/services/community";
+import { getPropertyComments, getReviews } from "@/server/services/community";
 import { getSaved } from "@/server/services/favourites";
 import { getListing } from "@/server/services/properties";
+import { getSimilar } from "@/server/services/suggestions";
 import { ContactPanel } from "./contact";
 
 const load = cache(async (reference: string) => {
@@ -34,15 +37,14 @@ export async function generateMetadata({ params }: PageProps<"/property/[referen
 export default async function PropertyPage({ params, searchParams }: PageProps<"/property/[reference]">) {
   const listing = await load((await params).reference);
   const actor = await getActor();
-  const saved = await getSaved(actor, [listing.reference]);
   const page = pageNumber((await searchParams).reviews);
-  const reviews = await getReviews(actor, listing.reference, page);
+  const [saved, comments, reviews, similar] = await Promise.all([getSaved(actor, [listing.reference]), getPropertyComments(actor, listing.reference), getReviews(actor, listing.reference, page), listing.isPublic ? getSimilar(listing.reference) : []]);
   const chip = "rounded-full bg-white/15 px-4 py-2 text-sm font-medium backdrop-blur";
   return (
     <main id="main" className="bg-deep text-white">
-      <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[1.5fr_1fr] lg:gap-10 lg:px-5 lg:py-10">
-        <div className="relative aspect-[4/5] max-h-[34rem] w-full lg:sticky lg:top-10 lg:aspect-auto lg:h-[36rem]">
-          {listing.photo && <Photo fileKey={listing.photo.fileKey} alt={listing.photo.altText || listing.title} eager sizes="(min-width: 1024px) 700px, 100vw" className="object-cover lg:rounded-3xl" />}
+      <div className="mx-auto max-w-[120rem] lg:grid lg:grid-cols-[1.5fr_1fr] lg:gap-10 lg:px-10 lg:py-10 2xl:px-16">
+        <div className="relative aspect-[4/5] max-h-[34rem] w-full lg:sticky lg:top-10 lg:aspect-auto lg:h-[max(36rem,calc(100vh-5rem))]">
+          {listing.photo && <Photo fileKey={listing.photo.fileKey} alt={listing.photo.altText || listing.title} eager sizes="(min-width: 1024px) 60vw, 100vw" className="object-cover lg:rounded-3xl" />}
           <div className="absolute inset-0 bg-gradient-to-t from-deep to-transparent to-45% lg:hidden" />
           <Link href="/search" aria-label="Back to homes" className="absolute left-4 top-4 grid size-12 place-items-center rounded-full bg-deep/70 backdrop-blur"><ChevronLeft className="size-6" aria-hidden /></Link>
           {listing.isPublic && <div className="absolute right-4 top-4"><FavouriteButton reference={listing.reference} title={listing.title} saved={saved.has(listing.reference)} signedIn={actor !== null} className="bg-deep/70 backdrop-blur" /></div>}
@@ -91,7 +93,13 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
           <p className="mt-8 text-sm leading-6 text-white/80">Stay safe: never pay a deposit before you have viewed the property and confirmed who owns it.</p>
         </div>
       </div>
+      {comments && <PropertyComments data={comments} reference={listing.reference} signedIn={actor !== null} />}
       {reviews && <Reviews data={reviews} reference={listing.reference} page={page} signedIn={actor !== null} />}
+      {similar.length > 0 && (
+        <section aria-labelledby="similar" className="bg-paper pb-12 text-ink">
+          <div className="shell"><h2 id="similar" className="mb-4 text-2xl">More homes like this</h2><ListingGrid listings={similar} actor={actor} /></div>
+        </section>
+      )}
     </main>
   );
 }

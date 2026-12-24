@@ -1,15 +1,18 @@
+import type { CommentPlace } from "@/lib/community";
 import { formatDate } from "@/lib/format";
 import type { Thread as ThreadData } from "@/server/services/community";
 import { CommentForm, PostActions } from "./community-forms";
 
 type Comment = NonNullable<ThreadData[number]["comment"]>;
-type Place = { on: "review" | "discussion"; id: string; signedIn: boolean; open: boolean };
+type Place = { on: CommentPlace; id: string; signedIn: boolean; open: boolean };
 
 function CommentBody({ comment, place, parentId }: { comment: Comment; place: Place; parentId: string | null }) {
   return (
     <>
-      <p className="text-sm text-mute"><strong className="text-ink">{comment.author}</strong>, {formatDate(comment.createdAt)}
-        {comment.providerResponse && <span className="pine-fill ml-2 inline-block rounded-full px-3 py-0.5 text-white">Response from the provider</span>}</p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-mute">
+        <p><strong className="text-ink">{comment.author}</strong>, {formatDate(comment.createdAt)}</p>
+        {comment.providerResponse && <span className="pine-fill rounded-full px-3 py-0.5 text-white">Response from the provider</span>}
+      </div>
       <p className="mt-1 whitespace-pre-line break-words leading-7">{comment.text}</p>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         <PostActions type="comment" id={comment.id} name={comment.author} helpful={comment.helpful} voted={comment.voted} isMine={comment.isMine} signedIn={place.signedIn} />

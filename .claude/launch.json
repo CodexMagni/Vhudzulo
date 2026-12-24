@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "vhudzulo", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 }
+    { "name": "vhudzulo", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 },
+    { "name": "vhudzulo-fast", "runtimeExecutable": "npm", "runtimeArgs": ["run", "site"], "port": 3000 }
   ]
 }

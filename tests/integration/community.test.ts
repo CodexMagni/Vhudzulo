@@ -5,7 +5,10 @@ import { readSearch } from "@/lib/validation/search";
 import { loadActor } from "@/server/auth/actor";
 import { db } from "@/server/db";
 import { listAgencies, listAudit, setAgencyStatus, setUserStatus } from "@/server/services/admin";
-import { createComment, createDiscussion, createReview, getArea, getDiscussion, getReviews, setHelpful } from "@/server/services/community";
+import { createComment, createDiscussion, createReview, getArea, getDiscussion, getPropertyComments, getReviews, setHelpful } from "@/server/services/community";
+import { completeWelcome } from "@/server/services/account";
+import { getOutstandingSteps } from "@/server/services/providers";
+import { getSimilar, getSuggested } from "@/server/services/suggestions";
 import { sendEnquiry } from "@/server/services/enquiries";
 import { expireListings } from "@/server/services/expiry";
 import { listFavourites, saveFavourite } from "@/server/services/favourites";
@@ -134,13 +137,16 @@ describe("audit records", () => {
 
 describe("a listing's 60 days", () => {
   it("end by themselves, once, and the provider can renew through review", async () => {
-    const ended = await home("Endinghome", "agency", { publishedAt: inDays(-61), expiresAt: inDays(-1) });
+    const ended = await home("Sixtydayhome", "agency", { publishedAt: inDays(-61), expiresAt: inDays(-1) });
     const running = await home("Runninghome", "agency");
     const counts = await Promise.all([expireListings(), expireListings()]);
     expect(Math.max(...counts), "only one of two runs changes it").toBeGreaterThanOrEqual(1);
     expect(await db.auditLog.count({ where: { recordId: ended.id, action: "listing.expired", actorId: null } })).toBe(1);
     expect((await mailTo(agent)).filter((m) => m.subject.includes(ended.title))).toHaveLength(1);
-    expect([await found(ended.title), await found(running.title)]).toEqual([0, 1]);
+    expect(await db.property.findUnique({ where: { id: ended.id }, select: { status: true } })).toEqual({ status: "EXPIRED" });
+    // Titles rather than a number, so a failure says which home was found.
+    const names = async (q: string) => (await searchListings(readSearch({ q }))).listings.map((l) => l.title);
+    expect([await names("Sixtydayhome"), await names("Runninghome")]).toEqual([[], [running.title]]);
 
     await submitListing(await agent.me(), ended.id);
     const basedOn = (await db.property.findUniqueOrThrow({ where: { id: ended.id } })).updatedAt.toISOString();
@@ -188,6 +194,58 @@ describe("reviews", () => {
     await createComment(await neighbour.me(), comment("review", id, answer.id));
     const [thread] = (await getReviews(null, ref))!.reviews[0]!.comments;
     expect(thread).toMatchObject({ comment: { providerResponse: true, author: "Ann A." }, replies: [{ providerResponse: false }] });
+  });
+});
+
+describe("comments under a property", () => {
+  it("are public, label the provider, tell the provider, and can be moderated", async () => {
+    const { ref } = await home("Commenthome", "landlord");
+    const on = (parentId: string | null = null, text = "Is it close to a school?") => ({ on: "property" as const, id: ref, parentId, text, requestKey: randomUUID() });
+    const before = (await mailTo(landlord)).length;
+    const question = await createComment(await seeker.me(), on());
+    const mail = await mailTo(landlord);
+    expect(mail).toHaveLength(before + 1);
+    expect(mail.at(-1)).toMatchObject({ url: expect.stringContaining(`/property/${ref}`) });
+    expect(mail.at(-1)!.text).not.toContain("school");
+    await createComment(await landlord.me(), on(question.id, "Yes, five minutes on foot."));
+    expect(await mailTo(landlord), "no email about their own answer").toHaveLength(before + 1);
+    expect(await getPropertyComments(null, ref)).toMatchObject({ manages: false, comments: [{ comment: { providerResponse: false }, replies: [{ providerResponse: true }] }] });
+
+    await expect(createComment(null, on())).rejects.toMatchObject(signedOut);
+    const other = await home("Otherhome", "landlord");
+    await expect(createComment(await seeker.me(), { ...on(question.id), id: other.ref }), "no reply across properties").rejects.toMatchObject(hidden);
+    const draft = await home("Drafthome", "landlord", { status: "DRAFT", publishedAt: null, expiresAt: null });
+    await expect(createComment(await seeker.me(), { ...on(), id: draft.ref })).rejects.toMatchObject(hidden);
+    expect(await getPropertyComments(null, draft.ref)).toBeNull();
+
+    const r = await reportContent(await neighbour.me(), report("comment", question.id));
+    expect((await getReportQueue(await modA.me())).reports.find((x) => x.id === r.id)!.content.href).toBe(`/property/${ref}#comments`);
+    await actOnReport(await modA.me(), r.id, { action: "HIDE", reason });
+    expect(JSON.stringify(await getPropertyComments(null, ref))).not.toContain("school");
+  });
+});
+
+describe("after signing up", () => {
+  it("a seeker's answers choose the homes they are shown, and other people's homes are suggested by place, type and price", async () => {
+    const person1 = await person("Welcomed");
+    await db.user.update({ where: { id: person1.id }, data: { welcomedAt: null } });
+    expect((await getOutstandingSteps(await person1.me())).map((s) => s.href)).toContain("/welcome");
+    expect(await getSuggested(await person1.me())).toEqual([]);
+    const gauteng = await db.province.findUniqueOrThrow({ where: { name: "Gauteng" } });
+    const limpopo = await db.province.findUniqueOrThrow({ where: { name: "Limpopo" } });
+    const { ref } = await home("Suggestedhome", "landlord");
+    await completeWelcome(await person1.me(), { phone: "", lookingFor: "RENT", lookingInId: gauteng.id });
+    expect((await getOutstandingSteps(await person1.me())).map((s) => s.href)).not.toContain("/welcome");
+    expect((await getSuggested(await person1.me())).map((h) => h.reference)).toContain(ref);
+    await completeWelcome(await person1.me(), { phone: "", lookingFor: "RENT", lookingInId: limpopo.id });
+    expect((await getSuggested(await person1.me())).map((h) => h.reference)).not.toContain(ref);
+    await expect(completeWelcome(await person1.me(), { phone: "", lookingFor: null, lookingInId: randomUUID() })).rejects.toMatchObject({ code: "VALIDATION" });
+
+    const similar = await getSimilar(ref);
+    expect(similar.length).toBeGreaterThan(0);
+    expect(similar.length).toBeLessThanOrEqual(4);
+    expect(similar.map((h) => h.reference)).not.toContain(ref);
+    expect(similar.every((h) => h.category === "RENT" && h.suburb === "Hatfield")).toBe(true);
   });
 });
 

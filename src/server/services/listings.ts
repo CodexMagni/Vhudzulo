@@ -12,6 +12,7 @@ import type { ListingStatus } from "@/generated/prisma/enums";
 import { HOME_TYPES, MAX_PHOTOS, MIN_DESCRIPTION, type ListingInput, type mediaOrderSchema, type NewListingInput } from "@/lib/validation/listing";
 import type { OUTCOMES } from "@/lib/validation/moderation";
 import type { z } from "zod";
+import { remember } from "@/server/remember";
 import { db, type Tx } from "@/server/db";
 import { AppError, conflict, forbidden, notFound } from "@/server/errors";
 import { canAssignAgent, canCreateListing, canManageListing, canViewListing, providerMayAdvertise, type Actor, type MaybeActor } from "@/server/policies";
@@ -235,13 +236,13 @@ export async function getListingForEdit(actor: MaybeActor, id: string) {
   };
 }
 
-export async function getListingChoices() {
+export const getListingChoices = remember(async () => {
   const [suburbs, features] = await Promise.all([
     db.suburb.findMany({ orderBy: [{ city: { name: "asc" } }, { name: "asc" }], select: { id: true, name: true, city: { select: { name: true, province: { select: { name: true } } } } } }),
     db.feature.findMany({ orderBy: [{ group: "asc" }, { name: "asc" }], select: { id: true, name: true, group: true } }),
   ]);
   return { suburbs: suburbs.map((s) => ({ id: s.id, name: s.name, place: `${s.city.name}, ${s.city.province.name}` })), features };
-}
+});
 export type ListingChoices = Awaited<ReturnType<typeof getListingChoices>>;
 
 /** A photo is exactly as private as its listing. */
