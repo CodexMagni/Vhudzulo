@@ -1,0 +1,17 @@
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	header X-Robots-Tag "noindex"
+
+	# Staging sits behind a password. The uptime check stays open.
+	@private not path /api/health
+	basic_auth @private {
+		{$STAGING_USER} {$STAGING_PASSWORD_HASH}
+	}
+
+	# Caddy replaces any X-Forwarded-For a visitor sends, which the login limits rely on.
+	request_body {
+		max_size 11MB
+	}
+	reverse_proxy web:3000
+}

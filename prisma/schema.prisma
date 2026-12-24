@@ -1,0 +1,568 @@
+// Vhudzulo database, section 6 of the System Documentation.
+// P1 community tables are added with the P1 features.
+// Rules Prisma cannot express (one owner per listing, append-only history,
+// one active membership) are in the "integrity_rules" migration.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Accounts (field names required by Better Auth) ----------
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+model User {
+  id               String     @id @default(uuid()) @db.Uuid
+  name             String
+  email            String     @unique
+  emailVerified    Boolean    @default(false)
+  image            String?
+  phone            String?
+  status           UserStatus @default(ACTIVE)
+  twoFactorEnabled Boolean?   @default(false)
+  wantsToSearch    Boolean    @default(true)
+  wantsToAdvertise Boolean    @default(false)
+  marketingEmails  Boolean    @default(false)
+  createdAt        DateTime   @default(now()) @db.Timestamptz
+  updatedAt        DateTime   @updatedAt @db.Timestamptz
+
+  sessions          Session[]
+  accounts          Account[]
+  twoFactors        TwoFactor[]
+  consents          Consent[]
+  staffRoles        StaffRole[]          @relation("staffRoleHolder")
+  staffRolesGranted StaffRole[]          @relation("staffRoleGranter")
+  providerProfiles  ProviderProfile[]
+  memberships       AgencyMembership[]   @relation("member")
+  membersInvited    AgencyMembership[]   @relation("inviter")
+  invitationsSent   AgencyInvitation[]
+  propertiesCreated Property[]           @relation("creator")
+  propertiesAgent   Property[]           @relation("assignedAgent")
+  listingDecisions  ListingDecision[]
+  favourites        Favourite[]
+  enquiriesSent     Enquiry[]            @relation("enquirySeeker")
+  enquiriesReceived Enquiry[]            @relation("enquiryProvider")
+  enquiryReplies    EnquiryReply[]
+  viewingsRequested Viewing[]            @relation("viewingSeeker")
+  viewingsReceived  Viewing[]            @relation("viewingProvider")
+  viewingEvents     ViewingEvent[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  token     String   @unique
+  expiresAt DateTime @db.Timestamptz
+  ipAddress String?
+  userAgent String?
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String
+  providerId            String
+  userId                String    @db.Uuid
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz
+  refreshTokenExpiresAt DateTime? @db.Timestamptz
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @db.Timestamptz
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+
+  @@index([identifier])
+}
+
+model TwoFactor {
+  id                      String    @id @default(uuid()) @db.Uuid
+  secret                  String
+  backupCodes             String
+  verified                Boolean?  @default(true)
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime? @db.Timestamptz
+  userId                  String    @db.Uuid
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([secret])
+}
+
+model RateLimit {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+enum ConsentDocument {
+  TERMS
+  PRIVACY
+  PROVIDER_TERMS
+}
+
+model Consent {
+  id         String          @id @default(uuid()) @db.Uuid
+  userId     String          @db.Uuid
+  document   ConsentDocument
+  version    String
+  acceptedAt DateTime        @default(now()) @db.Timestamptz
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, document, version])
+}
+
+enum StaffRoleName {
+  LISTING_MODERATOR
+  COMMUNITY_MODERATOR
+  VERIFICATION_OFFICER
+  SUPPORT
+  ADMIN
+  SUPER_ADMIN
+}
+
+model StaffRole {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @db.Uuid
+  role        StaffRoleName
+  grantedById String?       @db.Uuid
+  grantedAt   DateTime      @default(now()) @db.Timestamptz
+  user        User          @relation("staffRoleHolder", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy   User?         @relation("staffRoleGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, role])
+}
+
+// ---------- Providers and agencies ----------
+
+enum ProviderType {
+  PRIVATE_SELLER
+  PRIVATE_LANDLORD
+  DEVELOPER
+}
+
+model ProviderProfile {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @db.Uuid
+  type            ProviderType
+  displayName     String
+  contactEmail    String?
+  contactPhone    String?
+  termsAcceptedAt DateTime      @db.Timestamptz
+  createdAt       DateTime      @default(now()) @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @db.Timestamptz
+  user            User          @relation(fields: [userId], references: [id])
+  properties      Property[]
+  developments    Development[]
+
+  @@unique([userId, type])
+}
+
+enum AgencyStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model Agency {
+  id                 String             @id @default(uuid()) @db.Uuid
+  slug               String             @unique
+  name               String
+  registrationNumber String?
+  certificateNumber  String?
+  certificateExpiry  DateTime?          @db.Date
+  status             AgencyStatus       @default(ACTIVE)
+  createdAt          DateTime           @default(now()) @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @db.Timestamptz
+  memberships        AgencyMembership[]
+  invitations        AgencyInvitation[]
+  properties         Property[]
+  developments       Development[]
+}
+
+enum AgencyRole {
+  OWNER
+  MANAGER
+  AGENT
+}
+
+enum MembershipStatus {
+  ACTIVE
+  DEACTIVATED
+}
+
+model AgencyMembership {
+  id                String           @id @default(uuid()) @db.Uuid
+  agencyId          String           @db.Uuid
+  userId            String           @db.Uuid
+  role              AgencyRole
+  status            MembershipStatus @default(ACTIVE)
+  startedAt         DateTime         @default(now()) @db.Timestamptz
+  endedAt           DateTime?        @db.Timestamptz
+  invitedById       String?          @db.Uuid
+  certificateNumber String?
+  certificateExpiry DateTime?        @db.Date
+  agency            Agency           @relation(fields: [agencyId], references: [id])
+  user              User             @relation("member", fields: [userId], references: [id])
+  invitedBy         User?            @relation("inviter", fields: [invitedById], references: [id])
+
+  @@index([userId, status])
+  @@index([agencyId, status])
+}
+
+model AgencyInvitation {
+  id          String     @id @default(uuid()) @db.Uuid
+  agencyId    String     @db.Uuid
+  email       String
+  role        AgencyRole
+  tokenHash   String     @unique
+  invitedById String     @db.Uuid
+  expiresAt   DateTime   @db.Timestamptz
+  acceptedAt  DateTime?  @db.Timestamptz
+  createdAt   DateTime   @default(now()) @db.Timestamptz
+  agency      Agency     @relation(fields: [agencyId], references: [id])
+  invitedBy   User       @relation(fields: [invitedById], references: [id])
+
+  @@index([agencyId])
+}
+
+// ---------- Places ----------
+
+model Province {
+  id     String @id @default(uuid()) @db.Uuid
+  name   String @unique
+  slug   String @unique
+  cities City[]
+}
+
+model City {
+  id         String   @id @default(uuid()) @db.Uuid
+  provinceId String   @db.Uuid
+  name       String
+  slug       String
+  altNames   String[]
+  province   Province @relation(fields: [provinceId], references: [id])
+  suburbs    Suburb[]
+
+  @@unique([provinceId, slug])
+}
+
+model Suburb {
+  id           String        @id @default(uuid()) @db.Uuid
+  cityId       String        @db.Uuid
+  name         String
+  slug         String        @unique
+  altNames     String[]
+  city         City          @relation(fields: [cityId], references: [id])
+  properties   Property[]
+  developments Development[]
+
+  @@unique([cityId, name])
+}
+
+// ---------- Listings ----------
+
+enum DevelopmentStatus {
+  PLANNED
+  UNDER_CONSTRUCTION
+  COMPLETED
+}
+
+model Development {
+  id                 String            @id @default(uuid()) @db.Uuid
+  name               String
+  description        String
+  expectedCompletion DateTime?         @db.Date
+  status             DevelopmentStatus @default(PLANNED)
+  agencyId           String?           @db.Uuid
+  providerProfileId  String?           @db.Uuid
+  suburbId           String            @db.Uuid
+  createdAt          DateTime          @default(now()) @db.Timestamptz
+  updatedAt          DateTime          @updatedAt @db.Timestamptz
+  agency             Agency?           @relation(fields: [agencyId], references: [id])
+  providerProfile    ProviderProfile?  @relation(fields: [providerProfileId], references: [id])
+  suburb             Suburb            @relation(fields: [suburbId], references: [id])
+  properties         Property[]
+}
+
+enum ListingCategory {
+  SALE
+  RENT
+  DEVELOPMENT
+}
+
+enum PropertyType {
+  HOUSE
+  APARTMENT
+  TOWNHOUSE
+  VILLA
+  COTTAGE
+  LAND
+  FARM
+  COMMERCIAL
+}
+
+enum RentalPeriod {
+  MONTH
+  WEEK
+  DAY
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING_REVIEW
+  CHANGES_REQUESTED
+  PUBLISHED
+  REJECTED
+  SUSPENDED
+  SOLD
+  RENTED
+  WITHDRAWN
+  EXPIRED
+}
+
+model Property {
+  id                String           @id @default(uuid()) @db.Uuid
+  number            Int              @unique @default(autoincrement())
+  title             String
+  description       String
+  category          ListingCategory
+  type              PropertyType
+  price             Decimal          @db.Decimal(14, 2)
+  currency          String           @default("ZAR") @db.Char(3)
+  negotiable        Boolean          @default(false)
+  rentalPeriod      RentalPeriod?
+  bedrooms          Int?
+  bathrooms         Decimal?         @db.Decimal(3, 1)
+  parking           Int?
+  floorArea         Int?
+  landArea          Int?
+  privateAddress    String?
+  showAddress       Boolean          @default(false)
+  videoUrl          String?
+  status            ListingStatus    @default(DRAFT)
+  publishedAt       DateTime?        @db.Timestamptz
+  expiresAt         DateTime?        @db.Timestamptz
+  agencyId          String?          @db.Uuid
+  providerProfileId String?          @db.Uuid
+  assignedAgentId   String?          @db.Uuid
+  createdById       String           @db.Uuid
+  suburbId          String           @db.Uuid
+  developmentId     String?          @db.Uuid
+  createdAt         DateTime         @default(now()) @db.Timestamptz
+  updatedAt         DateTime         @updatedAt @db.Timestamptz
+  agency            Agency?          @relation(fields: [agencyId], references: [id])
+  providerProfile   ProviderProfile? @relation(fields: [providerProfileId], references: [id])
+  assignedAgent     User?            @relation("assignedAgent", fields: [assignedAgentId], references: [id])
+  createdBy         User             @relation("creator", fields: [createdById], references: [id])
+  suburb            Suburb           @relation(fields: [suburbId], references: [id])
+  development       Development?     @relation(fields: [developmentId], references: [id])
+
+  features   PropertyFeature[]
+  media      PropertyMedia[]
+  decisions  ListingDecision[]
+  favourites Favourite[]
+  enquiries  Enquiry[]
+  viewings   Viewing[]
+
+  @@index([status, category, price])
+  @@index([status, suburbId])
+  @@index([status, publishedAt])
+  @@index([agencyId])
+  @@index([providerProfileId])
+}
+
+model Feature {
+  id         String            @id @default(uuid()) @db.Uuid
+  name       String            @unique
+  group      String
+  properties PropertyFeature[]
+}
+
+model PropertyFeature {
+  propertyId String   @db.Uuid
+  featureId  String   @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  feature    Feature  @relation(fields: [featureId], references: [id])
+
+  @@id([propertyId, featureId])
+}
+
+model PropertyMedia {
+  id         String   @id @default(uuid()) @db.Uuid
+  propertyId String   @db.Uuid
+  fileKey    String
+  altText    String   @default("")
+  sortOrder  Int      @default(0)
+  isCover    Boolean  @default(false)
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, sortOrder])
+}
+
+enum ListingDecisionType {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  SUSPENDED
+  RESTORED
+}
+
+model ListingDecision {
+  id          String              @id @default(uuid()) @db.Uuid
+  propertyId  String              @db.Uuid
+  moderatorId String              @db.Uuid
+  decision    ListingDecisionType
+  reason      String
+  decidedAt   DateTime            @default(now()) @db.Timestamptz
+  property    Property            @relation(fields: [propertyId], references: [id])
+  moderator   User                @relation(fields: [moderatorId], references: [id])
+
+  @@index([propertyId])
+}
+
+// ---------- Seeker activity ----------
+
+model Favourite {
+  userId     String   @db.Uuid
+  propertyId String   @db.Uuid
+  savedAt    DateTime @default(now()) @db.Timestamptz
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property   Property @relation(fields: [propertyId], references: [id])
+
+  @@id([userId, propertyId])
+}
+
+enum EnquiryStatus {
+  OPEN
+  REPLIED
+  CLOSED
+}
+
+model Enquiry {
+  id                    String         @id @default(uuid()) @db.Uuid
+  propertyId            String         @db.Uuid
+  seekerId              String         @db.Uuid
+  responsibleProviderId String         @db.Uuid
+  message               String
+  status                EnquiryStatus  @default(OPEN)
+  requestKey            String         @unique @db.Uuid
+  createdAt             DateTime       @default(now()) @db.Timestamptz
+  property              Property       @relation(fields: [propertyId], references: [id])
+  seeker                User           @relation("enquirySeeker", fields: [seekerId], references: [id])
+  responsibleProvider   User           @relation("enquiryProvider", fields: [responsibleProviderId], references: [id])
+  replies               EnquiryReply[]
+
+  @@index([seekerId])
+  @@index([responsibleProviderId])
+}
+
+model EnquiryReply {
+  id        String   @id @default(uuid()) @db.Uuid
+  enquiryId String   @db.Uuid
+  authorId  String   @db.Uuid
+  message   String
+  sentAt    DateTime @default(now()) @db.Timestamptz
+  enquiry   Enquiry  @relation(fields: [enquiryId], references: [id])
+  author    User     @relation(fields: [authorId], references: [id])
+
+  @@index([enquiryId])
+}
+
+enum ViewingStatus {
+  REQUESTED
+  CONFIRMED
+  RESCHEDULED
+  DECLINED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+model Viewing {
+  id                    String         @id @default(uuid()) @db.Uuid
+  propertyId            String         @db.Uuid
+  seekerId              String         @db.Uuid
+  responsibleProviderId String         @db.Uuid
+  preferredTime         DateTime       @db.Timestamptz
+  confirmedTime         DateTime?      @db.Timestamptz
+  status                ViewingStatus  @default(REQUESTED)
+  requestKey            String         @unique @db.Uuid
+  createdAt             DateTime       @default(now()) @db.Timestamptz
+  property              Property       @relation(fields: [propertyId], references: [id])
+  seeker                User           @relation("viewingSeeker", fields: [seekerId], references: [id])
+  responsibleProvider   User           @relation("viewingProvider", fields: [responsibleProviderId], references: [id])
+  events                ViewingEvent[]
+
+  @@index([seekerId])
+  @@index([responsibleProviderId])
+}
+
+model ViewingEvent {
+  id        String         @id @default(uuid()) @db.Uuid
+  viewingId String         @db.Uuid
+  actorId   String         @db.Uuid
+  oldStatus ViewingStatus?
+  newStatus ViewingStatus
+  note      String?
+  createdAt DateTime       @default(now()) @db.Timestamptz
+  viewing   Viewing        @relation(fields: [viewingId], references: [id])
+  actor     User           @relation(fields: [actorId], references: [id])
+
+  @@index([viewingId])
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  message   String
+  readAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  recordType String
+  recordId   String
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([recordType, recordId])
+  @@index([createdAt])
+}

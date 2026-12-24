@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-paper: #f4f4f6;
+  --color-ink: #17312d;
+  --color-deep: #0f2320;
+  --color-pine: #2a4a44;
+  --color-mute: #56625f;
+  --color-mist: #e3e4e8;
+  --color-line: #8a9491;
+  --color-danger: #a92f22;
+}
+
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  /* Keeps the focused field clear of the phone menu bar. */
+  @media (width < 48rem) { html { scroll-padding-bottom: 7rem; } }
+  body { @apply bg-paper text-ink font-sans antialiased; }
+  h1, h2, h3 { @apply font-semibold tracking-tight text-balance; }
+  :focus-visible { outline: 3px solid #c77b1e; outline-offset: 3px; }
+  button:not(:disabled), label:has(input[type="checkbox"]) { cursor: pointer; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+@utility shell { @apply mx-auto w-full max-w-6xl px-5; }
+@utility panel { @apply rounded-3xl bg-white p-6 shadow-[0_8px_30px_rgb(23_49_45/0.06)]; }
+@utility scroll-row { overflow-x: auto; scrollbar-width: none; }
+@utility pine-fill { background: linear-gradient(120deg, #17312d, #2f524b); }
+@utility hero-fade {
+  mask-image: linear-gradient(to right, transparent, #000 45%), linear-gradient(to top, transparent, #000 30%);
+  mask-composite: intersect;
+}

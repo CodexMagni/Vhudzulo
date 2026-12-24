@@ -1,0 +1,38 @@
+# From the project folder on the staging server:
+#   docker compose -f deploy/compose.staging.yml --env-file .env.staging up -d --build
+name: vhudzulo-staging
+x-app: &app
+  DATABASE_URL: postgresql://vhudzulo:${POSTGRES_PASSWORD}@db:5432/vhudzulo
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
+  BETTER_AUTH_URL: https://${SITE_ADDRESS}
+  SMTP_HOST: ${SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT}
+  SMTP_USER: ${SMTP_USER}
+  SMTP_PASSWORD: ${SMTP_PASSWORD}
+  EMAIL_FROM: ${EMAIL_FROM}
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment: { POSTGRES_USER: vhudzulo, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: vhudzulo }
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U vhudzulo"], interval: 5s, retries: 12 }
+  migrate:
+    build: { context: .., target: migrate }
+    environment: { <<: *app, ALLOW_DEMO_DATA: "true", DEMO_PASSWORD: "${DEMO_PASSWORD}" }
+    command: sh -c "npx prisma migrate deploy && npm run db:seed"
+    depends_on: { db: { condition: service_healthy } }
+  web:
+    build: { context: .., target: web }
+    restart: unless-stopped
+    environment: { <<: *app, UPLOAD_DIR: /data/uploads }
+    volumes: ["uploads:/data/uploads"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { SITE_ADDRESS: "${SITE_ADDRESS}", STAGING_USER: "${STAGING_USER}", STAGING_PASSWORD_HASH: "${STAGING_PASSWORD_HASH}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [web]
+volumes: { db: {}, caddy: {}, uploads: {} }
