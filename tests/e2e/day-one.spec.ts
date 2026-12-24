@@ -25,12 +25,20 @@ test("a new person registers, confirms their email and saves a profile", async (
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByText("Accept the terms and privacy notice to create an account.")).toBeVisible();
 
+  await expect(page.getByText("Choose what you want to do.")).toBeVisible();
+  await page.getByText("Find a home", { exact: true }).click();
   await page.getByRole("checkbox", { name: /I accept/ }).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByText("Check your email.")).toBeVisible();
 
   await page.goto(await mailLink(email));
+  await expect(page.getByRole("heading", { name: "What are you looking for?" })).toBeVisible();
+  await page.getByLabel("I want to").selectOption("RENT");
+  await page.getByLabel("Where?").selectOption({ label: "Gauteng" });
+  await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { name: "Hello, Test" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Homes for you" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Skyline Apartment/ })).toBeVisible();
   await page.goto("/dashboard/profile");
   await page.getByLabel("Phone number").fill("082 123 4567");
   await page.getByRole("button", { name: "Save profile" }).click();
@@ -40,8 +48,9 @@ test("a new person registers, confirms their email and saves a profile", async (
 });
 
 test("each account reaches its own area and nothing else", async ({ browser, baseURL }) => {
+  test.setTimeout(100_000);
   const expectations: [string, string | null][] = [["seeker", null], ["provider", "My listings"], ["agent", "Marula Homes"], ["owner-b", "Protea Realty"]];
-  await Promise.all(expectations.map(async ([key, area], i) => {
+  for (const [i, [key, area]] of expectations.entries()) {
     const context = await browser.newContext({ baseURL, extraHTTPHeaders: { "x-forwarded-for": `10.9.${Math.floor(Math.random() * 250)}.${i + 1}` } });
     const page = await context.newPage();
     await logIn(page, key);
@@ -52,7 +61,7 @@ test("each account reaches its own area and nothing else", async ({ browser, bas
       await expect(page.getByRole("heading", { name: "We could not find that page" })).toBeVisible();
     }
     await context.close();
-  }));
+  }
 });
 
 test("staff are sent to set up two-factor login first", async ({ page }) => {

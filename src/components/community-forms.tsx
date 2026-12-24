@@ -3,7 +3,7 @@ import { ThumbsUp } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import type { ContentType } from "@/lib/community";
+import type { CommentPlace, ContentType } from "@/lib/community";
 import { label } from "@/lib/format";
 import { Button } from "./ui/button";
 import { Field, Notice, SelectField, TextArea } from "./ui/field";
@@ -72,7 +72,7 @@ export function DiscussionForm({ slug, area }: { slug: string; area: string }) {
   );
 }
 
-export function CommentForm({ on, id, parentId = null, name, asProvider = false }: { on: "review" | "discussion"; id: string; parentId?: string | null; name: string; asProvider?: boolean }) {
+export function CommentForm({ on, id, parentId = null, name, asProvider = false }: { on: CommentPlace; id: string; parentId?: string | null; name: string; asProvider?: boolean }) {
   const { busy, problem, fields, post } = usePost();
   const [open, setOpen] = useState(false);
   const verb = parentId ? "Reply" : asProvider ? "Respond as the provider" : "Comment";
@@ -110,7 +110,7 @@ export function PostActions({ type, id, name, helpful, voted, isMine, signedIn }
   return (
     <>
       <button type="button" disabled={voting} aria-pressed={voted} onClick={vote} className={`flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium ${voted ? "bg-ink text-white" : "bg-mist"}`}>
-        <ThumbsUp className="size-4" aria-hidden />Helpful{helpful > 0 && ` (${helpful})`}<span className="sr-only">, post by {name}</span>
+        <ThumbsUp className="size-4" aria-hidden />Helpful{helpful > 0 && ` (${helpful})`}<span className="sr-only"> post by {name}</span>
       </button>
       {report === "closed" && <button type="button" onClick={() => (signedIn ? setReport("open") : askToLogIn())} className={link}>Report<span className="sr-only"> the post by {name}</span></button>}
       {report === "sent" && <p role="status" className="text-sm text-mute">Thank you. A moderator will look at it.</p>}

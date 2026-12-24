@@ -18,6 +18,8 @@ export const cardFields = {
   bathrooms: true, floorArea: true, publishedAt: true, status: true, ownerSuspended: true,
   suburb: { select: { name: true, slug: true, city: { select: { name: true } } } },
   media: { where: { isCover: true }, take: 1, select: { fileKey: true, altText: true } },
+  features: { select: { feature: { select: { name: true } } } },
+  reviews: { where: { status: "VISIBLE" }, select: { rating: true } },
 } satisfies Prisma.PropertySelect;
 
 type CardRow = Prisma.PropertyGetPayload<{ select: typeof cardFields }>;
@@ -32,6 +34,8 @@ export function toCard(row: CardRow) {
     suburb: row.suburb.name, city: row.suburb.city.name,
     isNew: row.publishedAt !== null && Date.now() - row.publishedAt.getTime() < 14 * 86_400_000,
     photo: row.media[0] ?? null,
+    tags: row.features.slice(0, 2).map((f) => f.feature.name),
+    reviews: row.reviews.length, rating: row.reviews.length ? row.reviews.reduce((sum, r) => sum + r.rating, 0) / row.reviews.length : null,
   };
 }
 export type ListingCard = ReturnType<typeof toCard>;

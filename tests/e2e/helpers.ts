@@ -38,6 +38,8 @@ export const freshEmail = (name: string) => `${name}-${Date.now()}-${number()}@v
 
 /** Fills in the registration form that is already open, then follows the emailed link. */
 export async function register(page: Page, name: string, email: string) {
+  // The question is left out when the page they came from already answers it.
+  if (await page.getByRole("group", { name: "I want to" }).count()) await page.getByText("Find a home", { exact: true }).click();
   await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);

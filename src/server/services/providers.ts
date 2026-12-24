@@ -11,7 +11,8 @@ import { countWaiting } from "./contact";
 
 export const isDuplicate = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
-export function acceptProviderTerms(tx: Tx, userId: string) {
+export async function acceptProviderTerms(tx: Tx, userId: string) {
+  await tx.user.updateMany({ where: { id: userId, welcomedAt: null }, data: { welcomedAt: new Date() } });
   return tx.consent.createMany({ data: [{ userId, document: "PROVIDER_TERMS", version: LEGAL_VERSIONS.PROVIDER_TERMS }], skipDuplicates: true });
 }
 
@@ -41,8 +42,10 @@ export type Step = { text: string; href: string; action: string };
 export async function getOutstandingSteps(actor: MaybeActor): Promise<Step[]> {
   if (!actor) throw signedOut();
   const steps: Step[] = [];
-  const user = await db.user.findUniqueOrThrow({ where: { id: actor.userId }, select: { wantsToAdvertise: true } });
-  if (user.wantsToAdvertise && actor.providers.length === 0 && actor.memberships.length === 0) {
+  const user = await db.user.findUniqueOrThrow({ where: { id: actor.userId }, select: { wantsToAdvertise: true, welcomedAt: true } });
+  const provides = actor.providers.length > 0 || actor.memberships.length > 0;
+  if (!user.welcomedAt && !provides) steps.push({ text: "Tell us what you are here to do.", href: "/welcome", action: "Choose" });
+  else if (user.wantsToAdvertise && !provides) {
     steps.push({ text: "Tell us how you will advertise.", href: "/provide/start", action: "Get started" });
   }
   for (const m of actor.memberships) {

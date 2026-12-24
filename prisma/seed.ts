@@ -9,36 +9,10 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import type { ListingCategory, ListingStatus, PropertyType, StaffRoleName } from "../src/generated/prisma/enums";
 import { LEGAL_VERSIONS } from "../src/lib/legal";
+import { addReferenceData, slug } from "./reference-data";
 
 export const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? "marula-tree-demo-27";
 const DAY = 86_400_000;
-
-const PLACES: Record<string, Record<string, { alt?: string[]; suburbs: string[] }>> = {
-  Gauteng: {
-    Johannesburg: { alt: ["Joburg", "Jozi"], suburbs: ["Rosebank", "Melville", "Greenside"] },
-    Pretoria: { alt: ["Tshwane"], suburbs: ["Hatfield", "Brooklyn", "Menlyn"] },
-    Midrand: { suburbs: ["Waterfall", "Carlswald"] },
-  },
-  Limpopo: {
-    Polokwane: { alt: ["Pietersburg"], suburbs: ["Bendor", "Fauna Park"] },
-    Thohoyandou: { suburbs: ["Block F", "Shayandima"] },
-    Tzaneen: { suburbs: ["Aqua Park"] },
-  },
-  "Western Cape": { "Cape Town": { alt: ["Kaapstad"], suburbs: ["Sea Point", "Constantia", "Observatory"] } },
-  "KwaZulu-Natal": { Durban: { alt: ["eThekwini"], suburbs: ["Umhlanga", "Berea"] } },
-  "Eastern Cape": { Gqeberha: { alt: ["Port Elizabeth"], suburbs: ["Summerstrand"] } },
-  "Free State": { Bloemfontein: { alt: ["Mangaung"], suburbs: ["Langenhoven Park"] } },
-  Mpumalanga: { Mbombela: { alt: ["Nelspruit"], suburbs: ["Riverside Park"] } },
-  "North West": { Rustenburg: { suburbs: ["Cashan"] } },
-  "Northern Cape": { Kimberley: { suburbs: ["Monument Heights"] } },
-};
-const FEATURES: Record<string, string[]> = {
-  Outside: ["Swimming pool", "Garden", "Balcony", "Braai area"],
-  Security: ["Alarm", "Electric fence", "Access gate"],
-  Utilities: ["Solar power", "Borehole", "Fibre internet", "Prepaid electricity"],
-  Inside: ["Built-in cupboards", "Air conditioning", "Furnished"],
-};
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** Day 2 examples. Each part checks first, so it also updates a database made on Day 1. */
 async function addDayTwo(db: PrismaClient) {
@@ -111,6 +85,7 @@ async function addDayFour(db: PrismaClient) {
 }
 
 export async function seed(db: PrismaClient) {
+  await addReferenceData(db);
   const created = await addDayOne(db);
   await addDayTwo(db);
   await addDayThree(db);
@@ -119,29 +94,16 @@ export async function seed(db: PrismaClient) {
 }
 
 async function addDayOne(db: PrismaClient) {
-  if (await db.province.count()) return false;
+  if (await db.user.count()) return false;
   const password = await hashPassword(DEMO_PASSWORD);
 
   await db.$transaction(async (tx) => {
-    const suburbs = new Map<string, string>();
-    for (const [province, cities] of Object.entries(PLACES)) {
-      const p = await tx.province.create({ data: { name: province, slug: slug(province) } });
-      for (const [city, { alt = [], suburbs: names }] of Object.entries(cities)) {
-        const c = await tx.city.create({ data: { provinceId: p.id, name: city, slug: slug(city), altNames: alt } });
-        for (const name of names) {
-          const s = await tx.suburb.create({ data: { cityId: c.id, name, slug: slug(`${name}-${city}`) } });
-          suburbs.set(name, s.id);
-        }
-      }
-    }
-    const features = new Map<string, string>();
-    for (const [group, names] of Object.entries(FEATURES)) {
-      for (const name of names) features.set(name, (await tx.feature.create({ data: { name, group } })).id);
-    }
+    const suburbs = new Map((await tx.suburb.findMany()).map((x) => [x.name, x.id]));
+    const features = new Map((await tx.feature.findMany()).map((x) => [x.name, x.id]));
 
     const person = (key: string, name: string, staff?: StaffRoleName, id = randomUUID()) => tx.user.create({
       data: {
-        id, name, email: `${key}@vhudzulo.test`, emailVerified: true,
+        id, name, email: `${key}@vhudzulo.test`, emailVerified: true, welcomedAt: new Date(),
         accounts: { create: { accountId: id, providerId: "credential", password } },
         consents: { create: [{ document: "TERMS", version: LEGAL_VERSIONS.TERMS }, { document: "PRIVACY", version: LEGAL_VERSIONS.PRIVACY }] },
         staffRoles: staff && { create: { role: staff } },
@@ -216,8 +178,11 @@ async function addDayOne(db: PrismaClient) {
 }
 
 if (process.argv[1]?.replaceAll("\\", "/").endsWith("prisma/seed.ts")) {
-  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_DATA !== "true") {
-    throw new Error("Demo accounts must never be created on the public site. Set ALLOW_DEMO_DATA=true on staging only.");
+  // Their password is published in README.md, so they may only go into a database on this computer, or staging.
+  const { hostname } = new URL(process.env.DATABASE_URL ?? "");
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname) && process.env.NODE_ENV !== "production";
+  if (!local && process.env.ALLOW_DEMO_DATA !== "true") {
+    throw new Error("Demo accounts must never be created in a real database. Set ALLOW_DEMO_DATA=true on staging only.");
   }
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
   console.log(await seed(db) ? "Demo data created." : "Demo data already exists.");

@@ -1,7 +1,7 @@
 /** Day 4: community and moderation, administration, and keyboard and accessibility checks. */
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
-import { asVisitor, becomeModerator, expect, freshEmail, logIn, noSidewaysScroll, register, test } from "./helpers";
+import { asVisitor, becomeModerator, expect, freshEmail, logIn, mailLink, noSidewaysScroll, PASSWORD, register, test } from "./helpers";
 
 test("a reported comment is hidden, and its author can appeal", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(150_000);
@@ -13,14 +13,15 @@ test("a reported comment is hidden, and its author can appeal", async ({ page, b
   await author.goto("/register");
   await register(author, "Kagiso Writer", freshEmail("writer"));
   await author.goto("/areas");
-  await author.getByRole("link", { name: /^Rosebank/ }).click();
+  await author.getByRole("link", { name: /^Rosebank/ }).first().click();
   await author.getByRole("link", { name: /walk to the station/ }).click();
+  await expect(author.getByRole("heading", { level: 1, name: /walk to the station/ })).toBeVisible();
   const address = author.url();
   await author.getByRole("button", { name: /^Comment/ }).click();
   await author.getByLabel("Your comment").fill(words);
   await author.getByRole("button", { name: "Post comment" }).click();
   await expect(author.getByText(words)).toBeVisible();
-  await expect(author.getByText("Kagiso W.")).toBeVisible();
+  await expect(author.getByRole("listitem").filter({ hasText: words }).getByText("Kagiso W.", { exact: true })).toBeVisible();
   await noSidewaysScroll(author);
 
   await logIn(page, "seeker");
@@ -102,9 +103,49 @@ test("an administrator suspends and restores an agency, and the audit records sh
   await noSidewaysScroll(page);
 });
 
+test("a new landlord picks a role, adds several photos at once, and visitors comment under a property", async ({ page }, info) => {
+  test.setTimeout(100_000 * Number(process.env.E2E_FAR ?? 1));
+  await page.goto("/register");
+  await page.getByText("Rent out my own property").click();
+  const email = freshEmail("landlord");
+  await page.getByLabel("Full name").fill("New Landlord");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("checkbox", { name: /I accept/ }).check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Check your email.")).toBeVisible();
+  await page.goto(await mailLink(email));
+  await expect(page.getByRole("heading", { name: "Rent out my own property" })).toBeVisible();
+  await page.getByRole("checkbox", { name: /provider terms/ }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(page.getByRole("heading", { name: "Add a listing" })).toBeVisible();
+  await page.getByLabel("What are you advertising?").selectOption("RENT");
+  await page.getByLabel("Title").fill("Room near the university");
+  await page.getByLabel("Suburb").selectOption({ label: "Hatfield" });
+  await page.getByLabel("Rent in rand").fill("4 500");
+  await page.getByLabel("Photos").setInputFiles(["public/demo/pavilion-day.webp", "public/demo/cottage-day.webp", "public/demo/villa-dusk.webp"]);
+  await expect(page.getByText("3 chosen.")).toBeVisible();
+  await noSidewaysScroll(page);
+  await page.getByRole("button", { name: "Save draft and continue" }).click();
+  await expect(page.getByText("3 of 20.")).toBeVisible({ timeout: 40_000 });
+
+  const words = `Is parking included? ${info.project.name}`;
+  await page.goto("/property/VHU-10001");
+  const comments = page.getByRole("region", { name: "Comments" });
+  await comments.getByRole("button", { name: "Comment to this property" }).click();
+  await comments.getByLabel("Your comment").fill(words);
+  await comments.getByRole("button", { name: "Post comment" }).click();
+  await expect(comments.getByText(words)).toBeVisible();
+  await noSidewaysScroll(page);
+  await page.goto("/property/VHU-10001");
+  await expect(page.getByRole("region", { name: "Comments" }).getByText(words)).toBeVisible();
+});
+
 const axe = readFileSync("node_modules/axe-core/axe.min.js", "utf8");
 async function accessible(page: Page, url: string) {
   await page.goto(url);
+  await expect(page.locator("main[aria-busy]")).toHaveCount(0);
   await expect(page.locator("main")).toBeVisible();
   await page.evaluate(axe);
   const problems = await page.evaluate(async () => {
@@ -120,11 +161,11 @@ test("the main pages pass the WCAG 2.1 AA scan", async ({ page }) => {
   test.setTimeout(120_000);
   for (const url of ["/", "/search", "/property/VHU-10001", "/areas", "/register", "/login", "/legal/privacy"]) await accessible(page, url);
   await page.goto("/areas");
-  await page.getByRole("link", { name: /^Rosebank/ }).click();
+  await page.getByRole("link", { name: /^Rosebank/ }).first().click();
   await page.waitForURL(/areas\/./);
   await accessible(page, page.url());
   await logIn(page, "agent");
-  for (const url of ["/dashboard", "/dashboard/favourites", "/dashboard/profile", "/dashboard/posts", "/provide/listings", "/provide/enquiries", "/provide/viewings", "/provide/listings/new"]) await accessible(page, url);
+  for (const url of ["/dashboard", "/dashboard/favourites", "/welcome", "/welcome?as=seeker", "/dashboard/profile", "/dashboard/posts", "/provide/listings", "/provide/enquiries", "/provide/viewings", "/provide/listings/new"]) await accessible(page, url);
 });
 
 test("a person can search, open a home and log in with the keyboard alone", async ({ page }) => {
@@ -132,6 +173,8 @@ test("a person can search, open a home and log in with the keyboard alone", asyn
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#main$/);
+  await page.goto("/search");
   const tabTo = async (name: RegExp | string, role: "link" | "button" | "textbox") => {
     const target = page.getByRole(role, { name }).first();
     for (let i = 0; i < 60; i++) {

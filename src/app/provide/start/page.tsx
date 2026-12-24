@@ -1,18 +1,14 @@
-import { Building2, Check, ChevronRight, HardHat, Home, KeyRound } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import Link from "@/components/link";
 import { Header } from "@/components/header";
+import { ROLES } from "@/components/roles";
 import { ButtonLink } from "@/components/ui/button";
 import { requireActor } from "@/server/auth/session";
 import { AgencyForm, ProviderForm } from "./forms";
 
 export const metadata = { title: "Advertise a property" };
 
-const OPTIONS = [
-  { key: "seller", type: "PRIVATE_SELLER", title: "Sell my own property", text: "Private seller", icon: Home },
-  { key: "landlord", type: "PRIVATE_LANDLORD", title: "Rent out my own property", text: "Private landlord", icon: KeyRound },
-  { key: "agency", type: null, title: "Set up an estate agency", text: "Manage agents and shared listings", icon: Building2 },
-  { key: "developer", type: "DEVELOPER", title: "Advertise a new development", text: "Property developer", icon: HardHat },
-] as const;
+const OPTIONS = ROLES.filter((r) => r.key !== "seeker" && r.key !== "agent");
 
 export default async function StartPage({ searchParams }: PageProps<"/provide/start">) {
   const { as } = await searchParams;

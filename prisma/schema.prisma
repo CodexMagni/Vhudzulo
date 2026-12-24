@@ -4,8 +4,10 @@
 // one active membership) are in the "integrity_rules" migration.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  // Loads a record and what belongs to it in one trip to the database.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -21,19 +23,24 @@ enum UserStatus {
 }
 
 model User {
-  id               String     @id @default(uuid()) @db.Uuid
+  id               String           @id @default(uuid()) @db.Uuid
   name             String
-  email            String     @unique
-  emailVerified    Boolean    @default(false)
+  email            String           @unique
+  emailVerified    Boolean          @default(false)
   image            String?
   phone            String?
-  status           UserStatus @default(ACTIVE)
-  twoFactorEnabled Boolean?   @default(false)
-  wantsToSearch    Boolean    @default(true)
-  wantsToAdvertise Boolean    @default(false)
-  marketingEmails  Boolean    @default(false)
-  createdAt        DateTime   @default(now()) @db.Timestamptz
-  updatedAt        DateTime   @updatedAt @db.Timestamptz
+  status           UserStatus       @default(ACTIVE)
+  twoFactorEnabled Boolean?         @default(false)
+  wantsToSearch    Boolean          @default(true)
+  wantsToAdvertise Boolean          @default(false)
+  marketingEmails  Boolean          @default(false)
+  /// When they finished the form that follows signing up.
+  welcomedAt       DateTime?        @db.Timestamptz
+  lookingFor       ListingCategory?
+  lookingInId      String?          @db.Uuid
+  lookingIn        Province?        @relation(fields: [lookingInId], references: [id])
+  createdAt        DateTime         @default(now()) @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @db.Timestamptz
 
   sessions          Session[]
   accounts          Account[]
@@ -263,10 +270,11 @@ model AgencyInvitation {
 // ---------- Places ----------
 
 model Province {
-  id     String @id @default(uuid()) @db.Uuid
-  name   String @unique
-  slug   String @unique
-  cities City[]
+  id      String @id @default(uuid()) @db.Uuid
+  name    String @unique
+  slug    String @unique
+  cities  City[]
+  seekers User[]
 }
 
 model City {
@@ -402,6 +410,7 @@ model Property {
   enquiries  Enquiry[]
   viewings   Viewing[]
   reviews    Review[]
+  comments   Comment[]
 
   @@index([status, expiresAt])
   @@index([status, category, price])
@@ -637,6 +646,7 @@ model Comment {
   id               String          @id @default(uuid()) @db.Uuid
   reviewId         String?         @db.Uuid
   discussionId     String?         @db.Uuid
+  propertyId       String?         @db.Uuid
   parentId         String?         @db.Uuid
   authorId         String          @db.Uuid
   text             String
@@ -647,6 +657,7 @@ model Comment {
   createdAt        DateTime        @default(now()) @db.Timestamptz
   review           Review?         @relation(fields: [reviewId], references: [id])
   discussion       Discussion?     @relation(fields: [discussionId], references: [id])
+  property         Property?       @relation(fields: [propertyId], references: [id])
   parent           Comment?        @relation("replies", fields: [parentId], references: [id])
   replies          Comment[]       @relation("replies")
   author           User            @relation(fields: [authorId], references: [id])
@@ -655,6 +666,7 @@ model Comment {
 
   @@index([reviewId, createdAt])
   @@index([discussionId, createdAt])
+  @@index([propertyId, createdAt])
   @@index([authorId, createdAt])
 }
 

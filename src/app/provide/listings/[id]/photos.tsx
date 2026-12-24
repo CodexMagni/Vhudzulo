@@ -6,9 +6,8 @@ import { Photo } from "@/components/photo";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/field";
 import { api } from "@/lib/api";
-import { MAX_PHOTO_BYTES, MAX_PHOTOS, PHOTO_TYPES } from "@/lib/validation/listing";
-
-type Item = { id: string; fileKey: string; altText: string; isCover: boolean };
+import { uploadPhotos, type UploadedPhoto as Item } from "@/lib/upload-photos";
+import { MAX_PHOTOS, PHOTO_TYPES } from "@/lib/validation/listing";
 
 export function PhotoManager({ listingId, photos, published, canEdit }: { listingId: string; photos: Item[]; published: boolean; canEdit: boolean }) {
   const router = useRouter();
@@ -22,20 +21,8 @@ export function PhotoManager({ listingId, photos, published, canEdit }: { listin
 
   async function upload(files: File[]) {
     if (files.length === 0 || !agree()) return;
-    const failed: string[] = [];
-    for (const [i, file] of files.entries()) {
-      setProgress(`Uploading photo ${i + 1} of ${files.length}`);
-      if (!PHOTO_TYPES.includes(file.type)) { failed.push(`${file.name}: choose a JPEG, PNG or WebP photo.`); continue; }
-      if (file.size > MAX_PHOTO_BYTES) { failed.push(`${file.name}: larger than 10 MB.`); continue; }
-      try {
-        const response = await fetch(url, { method: "POST", headers: { "content-type": file.type }, body: file });
-        const data = await response.json();
-        if (response.ok) setItems((now) => [...now, data.photo]);
-        else failed.push(`${file.name}: ${data.fields?.file ?? data.message}`);
-      } catch {
-        failed.push(`${file.name}: the upload was interrupted. Try again.`);
-      }
-    }
+    const { added, failed } = await uploadPhotos(listingId, files, setProgress);
+    setItems((now) => [...now, ...added]);
     setProblems(failed);
     setProgress("");
     router.refresh();
